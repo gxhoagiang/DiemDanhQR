@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Điểm danh QR</title>
+</head>
+<body>
+  <h1>Quét thẻ điểm danh</h1>
+
+  <!-- Khung hiện hình camera -->
+  <div id="reader" style="max-width: 400px;"></div>
+
+  <!-- Nơi hiện mã vừa quét -->
+  <p id="result">Chưa quét thẻ nào.</p>
+
+  <!-- Thư viện đọc QR, phải nằm TRƯỚC app.js -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
