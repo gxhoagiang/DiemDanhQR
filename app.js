@@ -3,6 +3,31 @@ const result = document.getElementById("result");
 const list = document.getElementById("list");
 const count = document.getElementById("count");
 
+// Tự tạo bảng thông báo nổi bằng JS, không phụ thuộc vào index.html
+const popup = document.createElement("div");
+popup.style.cssText =
+    "position:fixed; top:10px; left:10px; right:10px; z-index:9999; display:none;" +
+    "padding:20px; border-radius:10px; color:white; font-size:22px; text-align:center;";
+document.body.appendChild(popup);
+
+// Danh sách học sinh THỬ (dữ liệu giả), sau này lấy từ database
+const students = {
+    HSS0001: "Học sinh A",
+    HSS0002: "Học sinh B",
+};
+
+// Hiện bảng thông báo trong 2 giây
+let popupTimer;
+function showPopup(message, color) {
+    popup.textContent = message;
+    popup.style.background = color;
+    popup.style.display = "block";
+    result.textContent = message;
+    if (navigator.vibrate) navigator.vibrate(200); // rung, nếu máy hỗ trợ
+    clearTimeout(popupTimer);
+    popupTimer = setTimeout(() => (popup.style.display = "none"), 2000);
+}
+
 // Ghi nhớ các mã đã điểm danh (Set không chứa 2 giá trị giống nhau)
 const scanned = new Set();
 
@@ -19,9 +44,16 @@ function onScanSuccess(text) {
     lastTime = now;
     if (sameCard) return;
 
-    // Mã đã có rồi thì báo, không thêm nữa
+    // Mã lạ thì không điểm danh
+    if (!Object.hasOwn(students, text)) {
+        showPopup("Mã không có trong danh sách: " + text, "#c62828");
+        return;
+    }
+
+    const name = students[text];
+
     if (scanned.has(text)) {
-        result.textContent = text + " đã điểm danh rồi.";
+        showPopup(name + " đã điểm danh rồi", "#ef6c00");
         return;
     }
 
@@ -29,11 +61,11 @@ function onScanSuccess(text) {
 
     // Tạo một dòng mới trong danh sách, kèm giờ quét
     const item = document.createElement("li");
-    item.textContent = text + " - " + new Date().toLocaleTimeString("vi-VN");
+    item.textContent = text + " - " + name + " - " + new Date().toLocaleTimeString("vi-VN");
     list.appendChild(item);
 
     count.textContent = scanned.size;
-    result.textContent = "Có mặt: " + text;
+    showPopup("✔ Đã điểm danh: " + name, "#2e7d32");
 }
 
 // Hàm này chạy nếu không mở được camera
