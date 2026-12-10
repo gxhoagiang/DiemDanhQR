@@ -12,8 +12,16 @@ document.body.appendChild(popup);
 
 // Danh sách học sinh THỬ (dữ liệu giả), sau này lấy từ database
 const students = {
-    HSS0001: "Học sinh A",
-    HSS0002: "Học sinh B",
+    HS0001: "Học sinh A",
+    HS0002: "Học sinh B",
+    HS0003: "Học sinh C",
+    HS0004: "Học sinh D",
+    HS0005: "Học sinh E",
+    HS0006: "Học sinh F",
+    HS0007: "Học sinh G",
+    HS0008: "Học sinh H",
+    HS0009: "Học sinh I",
+    HS0010: "Học sinh J",
 };
 
 // Hiện bảng thông báo trong 2 giây
