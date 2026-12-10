@@ -44,7 +44,10 @@ let lastText = "";
 let lastTime = 0;
 
 // Hàm này tự chạy mỗi khi camera đọc được mã QR
-function onScanSuccess(text) {
+function onScanSuccess(rawText) {
+    // trim: bỏ khoảng trắng 2 đầu, toUpperCase: đổi thành chữ hoa
+    const text = rawText.trim().toUpperCase();
+
     // Thẻ vẫn đang ở trước camera (chưa quá 3 giây) thì bỏ qua
     const now = Date.now();
     const sameCard = text === lastText && now - lastTime < 3000;
