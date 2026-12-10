@@ -6,8 +6,15 @@ function onScanSuccess(text) {
     result.textContent = "Đã quét: " + text;
 }
 
-// Tạo máy quét, gắn vào khung có id="reader"
-const scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 250 });
+// Hàm này chạy nếu không mở được camera
+function onCameraError(error) {
+    result.textContent = "Không mở được camera: " + error;
+}
 
-// Bắt đầu quét
-scanner.render(onScanSuccess);
+// Tạo máy quét, gắn vào khung có id="reader"
+const scanner = new Html5Qrcode("reader");
+
+// Bật camera SAU ("environment"), camera trước là "user"
+scanner
+    .start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, onScanSuccess)
+    .catch(onCameraError);
