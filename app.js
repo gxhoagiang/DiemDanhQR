@@ -12,6 +12,9 @@ let masses = [];           // danh sách buổi lễ
 let editingMass = null;    // buổi đang được sửa
 let audio = null;          // dùng để phát tiếng bíp
 let stats = [];            // kết quả thống kê đang hiện
+let role = null;           // admin | editor | viewer
+const ROLE_NAMES = { admin: "Admin", editor: "Được sửa", viewer: "Chỉ xem" };
+const canEdit = () => role === "admin" || role === "editor";
 let current = null;        // học sinh đang mở trong hộp thông tin
 let editing = null;        // học sinh đang được sửa (null = đang thêm mới)
 
@@ -104,17 +107,21 @@ async function showScreen() {
   const { data } = await db.auth.getSession();
   let ok = false;
   if (data.session) {
-    ok = await run(db.rpc("is_admin"));
+    role = await run(db.rpc("my_role"));
+    ok = Boolean(role);
     if (!ok) {
       await db.auth.signOut();
-      popup("Tài khoản này không phải Admin", "red");
+      popup("Tài khoản này chưa được cấp quyền", "red");
     }
   }
   $("login-view").hidden = ok;
   $("app-view").hidden = !ok;
   if (ok) {
+    document.body.className = "role-" + role; // CSS ẩn nút không dùng được
+    $("role-name").textContent = ROLE_NAMES[role];
     await loadStudents();
     await loadMasses();
+    if (!canEdit()) document.querySelector('[data-tab="list"]').click();
   }
 }
 
@@ -217,6 +224,7 @@ async function markPresent(student) {
 }
 
 async function onScan(text) {
+  if (!canEdit()) return;
   const code = text.trim().toUpperCase();
   const now = Date.now();
   const same = code === lastText && now - lastTime < 3000;
@@ -232,6 +240,9 @@ async function onScan(text) {
   }
   if (!student) return popup("Mã không có trong danh sách: " + code, "red");
   if (!student.active) return popup(fullName(student) + " đã ngưng sinh hoạt", "orange");
+  const only = $("class-filter").value;
+  if (only && student.class_name !== only)
+    return popup(`${fullName(student)} thuộc ${student.class_name}, không phải ${only}`, "orange");
   await markPresent(student);
 }
 
@@ -269,7 +280,9 @@ function renderAttendance() {
   fillClasses($("class-filter"));
   const list = classList();
   const nPresent = list.filter((s) => present.has(s.id)).length;
-  $("scan-count").textContent = present.size; // tab Quét: đếm tất cả các lớp
+  // đếm theo lựa chọn "Điểm danh cho": chung hoặc một lớp
+  $("scan-count").textContent = nPresent;
+  $("scan-total").textContent = list.length;
   $("n-present").textContent = `(${nPresent})`;
   $("n-absent").textContent = `(${list.length - nPresent})`;
 
@@ -290,7 +303,8 @@ function renderAttendance() {
       await run(db.from("attendance").delete().eq("mass_id", massId()).eq("student_id", s.id));
       await loadAttendance();
     });
-    li.append(info, tag, button);
+    li.append(info, tag);
+    if (canEdit()) li.append(button);
     return li;
   }));
 }
@@ -320,6 +334,7 @@ $("export-mass").addEventListener("click", async () => {
 // ===== 5. Học sinh và thẻ QR =====
 async function loadStudents() {
   students = await run(db.from("students").select("*").order("code"));
+  fillClasses($("class-filter"));
   renderStudents();
 }
 
@@ -655,6 +670,31 @@ $("backup").addEventListener("click", async () => {
   ]);
 });
 
+// ===== Tài khoản (chỉ Admin) =====
+async function loadAccounts() {
+  const accounts = await run(db.rpc("list_accounts"));
+  const { data } = await db.auth.getUser();
+  $("account-list").replaceChildren(...accounts.map((a) => {
+    const li = el("li");
+    const info = el("span", a.email);
+    li.append(info);
+    if (a.email === data.user.email) {
+      info.append(el("small", "Bạn (Admin)"));
+      return li;
+    }
+    const select = el("select");
+    select.append(new Option("Chưa cấp quyền", "none"), ...Object.entries(ROLE_NAMES).map(([v, n]) => new Option(n, v)));
+    select.value = a.role || "none";
+    select.addEventListener("change", async () => {
+      if (!confirm(`Đổi quyền của ${a.email}?`)) return loadAccounts();
+      await run(db.rpc("set_role", { p_email: a.email, p_role: select.value }));
+      popup("Đã đổi quyền", "green");
+    });
+    li.append(select);
+    return li;
+  }));
+}
+
 // ===== Đổi mật khẩu =====
 $("password-btn").addEventListener("click", () => $("password-dialog").showModal());
 $("password-close").addEventListener("click", () => $("password-dialog").close());
@@ -674,10 +714,11 @@ document.querySelectorAll("[data-tab]").forEach((button) => {
   button.addEventListener("click", async () => {
     const tab = button.dataset.tab;
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b === button));
-    ["scan", "list", "students", "stats"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
-    $("mass-box").hidden = tab === "students" || tab === "stats";
+    ["scan", "list", "students", "stats", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
+    $("mass-box").hidden = tab !== "scan" && tab !== "list";
     if (tab !== "scan") await stopCamera();
     if (tab === "list") { await loadStudents(); await loadAttendance(); }
+    if (tab === "accounts") await loadAccounts();
     if (tab === "stats") { await loadMasses(massId()); await loadStats(); }
   });
 });

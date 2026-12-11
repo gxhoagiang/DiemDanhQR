@@ -83,6 +83,20 @@ File chứa thông tin thật **không được** chép vào kho GitHub.
 - **Sao lưu**: nút trong tab Thống kê, nên tải mỗi tháng cùng với danh sách học sinh.
 - **Tiếng bíp**: bật sau khi bấm **Bật camera**. iPhone gạt im lặng thì có thể không nghe.
 
+## Phân quyền
+Chạy `phan_quyen.sql` **một lần** trong SQL Editor (sau `supabase.sql`).
+
+| Cấp | Xem | Quét, thêm và sửa | Xóa buổi lễ, đổi quyền |
+|---|---|---|---|
+| Admin | Có | Có | Có |
+| Được sửa | Có | Có | Không |
+| Chỉ xem | Có | Không | Không |
+
+Thêm người: tạo user ở **Authentication → Users → Add user**, rồi vào tab **Tài khoản** trên web chọn quyền.
+Tài khoản **Chỉ xem** vẫn thấy được thông tin học sinh, nên chỉ cấp cho người phụ trách.
+
+**Điểm danh chung hay theo lớp**: chọn ở ô **Điểm danh cho**.
+
 ## Lỗi hay gặp
 | Hiện tượng | Kiểm tra |
 |---|---|

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Điểm danh đi lễ</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <div id="popup" role="status"></div>
@@ -12,7 +12,7 @@
   <!-- Màn hình đăng nhập -->
   <main id="login-view" class="card narrow" hidden>
     <h1>Điểm danh đi lễ</h1>
-    <p class="muted">Chỉ dành cho tài khoản Admin</p>
+    <p class="muted">Chỉ dành cho tài khoản được cấp quyền</p>
     <form id="login-form">
       <label>Email <input id="email" type="email" required autocomplete="username"></label>
       <label>Mật khẩu <input id="password" type="password" required autocomplete="current-password"></label>
@@ -24,25 +24,27 @@
   <div id="app-view" hidden>
     <header>
       <strong>Điểm danh đi lễ</strong>
-      <span class="head-buttons"><button id="password-btn" class="ghost">Đổi mật khẩu</button><button id="logout" class="ghost">Đăng xuất</button></span>
+      <span class="head-buttons"><button id="password-btn" class="ghost">Đổi mật khẩu</button><span id="role-name"></span><button id="logout" class="ghost">Đăng xuất</button></span>
     </header>
 
     <nav>
-      <button data-tab="scan" class="active">Quét thẻ</button>
+      <button data-tab="scan" class="active need-edit">Quét thẻ</button>
       <button data-tab="list">Có mặt / Vắng</button>
       <button data-tab="students">Học sinh</button>
       <button data-tab="stats">Thống kê</button>
+      <button data-tab="accounts" class="need-admin">Tài khoản</button>
     </nav>
 
     <main>
       <!-- Chọn buổi lễ: dùng chung cho tab Quét và tab Danh sách -->
       <section id="mass-box" class="card">
         <label>Buổi lễ <select id="mass-select"></select></label>
-        <div class="filters">
+        <label>Điểm danh cho <select id="class-filter"></select></label>
+        <div class="filters need-edit">
           <button id="mass-edit" class="ghost">Sửa buổi</button>
-          <button id="mass-delete" class="ghost danger">Xóa buổi</button>
+          <button id="mass-delete" class="ghost danger need-admin">Xóa buổi</button>
         </div>
-        <details id="mass-details">
+        <details id="mass-details" class="need-edit">
           <summary>+ Thêm buổi lễ</summary>
           <form id="mass-form">
             <input id="mass-date" type="date" required>
@@ -56,22 +58,21 @@
       <section id="tab-scan" class="card">
         <div id="reader"></div>
         <button id="camera-btn">Bật camera</button>
-        <p class="big">Đã có mặt: <strong id="scan-count">0</strong></p>
+        <p class="big">Đã có mặt: <strong id="scan-count">0</strong> / <span id="scan-total">0</span></p>
       </section>
 
       <section id="tab-list" class="card" hidden>
-        <label>Lớp <select id="class-filter"></select></label>
         <div class="filters">
           <button data-filter="all" class="active">Tất cả</button>
           <button data-filter="present">Có mặt <span id="n-present"></span></button>
           <button data-filter="absent">Vắng <span id="n-absent"></span></button>
         </div>
-        <button id="export-mass" class="ghost">Xuất Excel buổi này</button>
+        <button id="export-mass" class="ghost need-edit">Xuất Excel buổi này</button>
         <ul id="attendance-list" class="rows"></ul>
       </section>
 
       <section id="tab-students" hidden>
-        <form id="student-form" class="card">
+        <form id="student-form" class="card need-edit">
           <h2 id="form-title">Thêm học sinh</h2>
           <label>Tên thánh <input id="saint"></label>
           <label>Họ và tên <input id="name" required></label>
@@ -93,7 +94,7 @@
           <label>Chọn file đã điền <input id="excel-file" type="file" accept=".xlsx,.xls,.csv"></label>
           <ul id="import-errors" class="rows"></ul>
         </div>
-        <details class="card">
+        <details class="card need-edit">
           <summary>+ Nhập nhiều em từ Excel</summary>
           <p class="muted">Trong Excel xếp 5 cột: <b>Tên thánh, Họ và tên, Ngày sinh (ngày/tháng/năm), Giới tính (Nam/Nữ), Lớp</b>. Bôi đen các dòng (không lấy dòng tiêu đề), Ctrl+C rồi dán vào ô dưới.</p>
           <textarea id="import-text" rows="6"></textarea>
@@ -102,18 +103,23 @@
         </details>
         <div class="card">
           <input id="search" type="search" placeholder="Tìm theo tên, mã, lớp">
-          <button id="print-all" class="ghost">In thẻ các em đang hiện</button>
-          <button id="export-students" class="ghost">Xuất Excel danh sách học sinh</button>
+          <button id="print-all" class="ghost need-edit">In thẻ các em đang hiện</button>
+          <button id="export-students" class="ghost need-edit">Xuất Excel danh sách học sinh</button>
           <ul id="student-list" class="rows"></ul>
         </div>
+      </section>
+
+      <section id="tab-accounts" class="card" hidden>
+        <p class="muted">Tạo tài khoản mới ở Supabase (Authentication → Users → Add user), rồi quay lại đây chọn quyền.</p>
+        <ul id="account-list" class="rows"></ul>
       </section>
 
       <section id="tab-stats" class="card" hidden>
         <label>Tháng <input id="month" type="month"></label>
         <label>Lớp <select id="stats-class"></select></label>
         <p id="stats-summary" class="muted"></p>
-        <button id="export-stats" class="ghost">Xuất Excel thống kê</button>
-        <button id="backup" class="ghost">Sao lưu toàn bộ lượt điểm danh</button>
+        <button id="export-stats" class="ghost need-edit">Xuất Excel thống kê</button>
+        <button id="backup" class="ghost need-edit">Sao lưu toàn bộ lượt điểm danh</button>
         <ul id="stats-list" class="rows"></ul>
       </section>
     </main>
@@ -124,9 +130,9 @@
     <div class="qr-card"><div id="detail-qr"></div><b id="detail-code"></b><span id="detail-name"></span></div>
     <p id="detail-info"></p>
     <ul id="detail-history" class="rows"></ul>
-    <button id="detail-print">In thẻ</button>
-    <button id="detail-edit" class="ghost">Sửa thông tin</button>
-    <button id="detail-toggle" class="ghost"></button>
+    <button id="detail-print" class="need-edit">In thẻ</button>
+    <button id="detail-edit" class="ghost need-edit">Sửa thông tin</button>
+    <button id="detail-toggle" class="ghost need-edit"></button>
     <button id="detail-close" class="ghost">Đóng</button>
   </dialog>
 
@@ -149,6 +155,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
