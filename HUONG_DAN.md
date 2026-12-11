@@ -1,0 +1,86 @@
+# Hướng dẫn cài đặt web Điểm danh đi lễ
+
+## Hiểu nhanh
+```
+Điện thoại Admin ──> Trang web (GitHub Pages) ──> Supabase (đăng nhập + database SQL)
+```
+- **Supabase**: dịch vụ cho sẵn database SQL và đăng nhập. Giống thuê một cái tủ hồ sơ có khóa.
+- **RLS (Row Level Security)**: luật khóa dữ liệu. Chỉ tài khoản Admin mở được.
+
+| File | Việc nó làm |
+|---|---|
+| `index.html` | Khung các màn hình |
+| `style.css` | Màu sắc, bố cục |
+| `app.js` | Đăng nhập, quét, danh sách, học sinh |
+| `config.js` | Địa chỉ và khóa Supabase của bạn |
+| `supabase.sql` | Tạo bảng và luật khóa |
+
+## Bước 1. Tạo dự án Supabase
+Vào https://supabase.com, đăng ký, bấm **New project** (gói Free), đợi vài phút.
+
+## Bước 2. Tạo bảng
+Mở **SQL Editor**, dán **toàn bộ** `supabase.sql`, bấm **Run**. Chỉ chạy một lần.
+
+- Đúng khi: báo `Success`, và **Table Editor** có 4 bảng `students`, `masses`, `attendance`, `admins`.
+- Nếu báo `relation "students" already exists`: bạn đã tạo bảng thử trước đó. Nếu bảng đó chỉ có dữ liệu thử, chạy `drop table students;` (**xóa hẳn bảng và dữ liệu trong đó**), rồi chạy lại cả file.
+
+Nếu bạn **đã chạy bản `supabase.sql` trước** (chưa có ngày sinh, giới tính): đừng chạy lại cả file, chỉ chạy `nang_cap.sql`. Lệnh này thêm 2 cột, không xóa dữ liệu.
+
+## Bước 3. Tạo tài khoản Admin
+1. **Authentication → Users → Add user → Create new user**. Nhập email, mật khẩu mạnh, bật **Auto Confirm User**.
+2. Về **SQL Editor**, chạy (thay email của bạn):
+```sql
+insert into admins (user_id)
+select id from auth.users where email = 'EMAIL_CUA_BAN';
+```
+Lệnh này tìm tài khoản theo email rồi ghi vào danh sách Admin. Đúng khi: `1 row` được thêm. Nếu `0 rows` là gõ sai email.
+
+3. Trong phần cài đặt **Authentication**, tắt **Allow new users to sign up** để người lạ không tự đăng ký.
+
+Thêm Admin khác: lặp lại mục 1 và 2.
+
+## Bước 4. Điền config.js
+Trong Supabase, lấy **Project URL** và khóa **Publishable** (nút **Connect** hoặc **Project Settings → API Keys**). Dán vào hai dòng trong `config.js`, giữ dấu ngoặc kép.
+
+- Khóa publishable để công khai được, vì dữ liệu đã có RLS bảo vệ.
+- **Tuyệt đối không** dán khóa `secret` / `service_role`, không đưa mật khẩu vào code.
+
+## Bước 5. Chạy thử trên PC
+Chép các file vào `D:\Programmer\Programmer\DEV\Projects\DiemDanhQR`, mở bằng VS Code, bấm chuột phải `index.html` → **Open with Live Server**. Đăng nhập, thêm một buổi lễ và một học sinh giả.
+
+## Bước 6. Đưa lên điện thoại
+Trong terminal Git Bash tại thư mục dự án:
+```bash
+git add index.html style.css app.js config.js supabase.sql nang_cap.sql HUONG_DAN.md
+git commit -m "Web diem danh ban day du"
+git push
+```
+- `git add`: chọn các file cần lưu. `git commit`: lưu một mốc. `git push`: đẩy lên GitHub.
+- Đợi 2 phút, mở `https://gxhoagiang.github.io/DiemDanhQR/?v=10`.
+
+File `tao-the.html` cũ không còn cần nữa.
+
+## Cách dùng
+1. **Học sinh**: nhập tên thánh, họ tên, ngày sinh, giới tính, lớp → web tự cấp mã `HS0001`... → in thẻ.
+2. **Quét thẻ**: chọn buổi lễ → **Bật camera** → quét.
+3. **Có mặt / Vắng**: xem và sửa tay khi em quên thẻ.
+
+Thẻ `HS0001` in lúc trước sẽ ứng với em **đầu tiên** bạn thêm. Hãy in thẻ mới từ web cho chắc.
+
+## Lỗi hay gặp
+| Hiện tượng | Kiểm tra |
+|---|---|
+| "Chưa điền thông tin Supabase" | `config.js` ở bước 4 |
+| "Sai email hoặc mật khẩu" | Tài khoản ở bước 3, đã Auto Confirm chưa |
+| "Không phải Admin" | Lệnh `insert into admins` |
+| Mọi thao tác đều lỗi | Dự án Supabase bị tạm dừng, hoặc chưa chạy `supabase.sql` |
+
+## Lưu ý
+- Đây là thông tin thiếu nhi: chỉ lưu thứ cần thiết, chỉ cấp Admin cho người phụ trách.
+- Bản Free tạm dừng sau 1 tuần ít dùng: mở web thử trước giờ lễ.
+- Cần có mạng khi điểm danh.
+
+## CHECKPOINT
+1. Thêm 2 học sinh giả, quét 1 em. Tab **Vắng** hiện ai?
+2. Đổi màu `--main` trong `style.css`.
+3. Đăng xuất rồi tải lại trang. Bạn thấy gì?

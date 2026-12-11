@@ -3,23 +3,109 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Điểm danh QR</title>
+  <title>Điểm danh đi lễ</title>
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
-  <h1>Quét thẻ điểm danh</h1>
+  <div id="popup" role="status"></div>
 
-  <!-- Khung hiện hình camera -->
-  <div id="reader" style="max-width: 400px;"></div>
+  <!-- Màn hình đăng nhập -->
+  <main id="login-view" class="card narrow" hidden>
+    <h1>Điểm danh đi lễ</h1>
+    <p class="muted">Chỉ dành cho tài khoản Admin</p>
+    <form id="login-form">
+      <label>Email <input id="email" type="email" required autocomplete="username"></label>
+      <label>Mật khẩu <input id="password" type="password" required autocomplete="current-password"></label>
+      <button>Đăng nhập</button>
+    </form>
+  </main>
 
-  <!-- Nơi hiện mã vừa quét -->
-  <p id="result">Chưa quét thẻ nào.</p>
+  <!-- Màn hình chính -->
+  <div id="app-view" hidden>
+    <header>
+      <strong>Điểm danh đi lễ</strong>
+      <button id="logout" class="ghost">Đăng xuất</button>
+    </header>
 
-  <!-- Danh sách các em đã điểm danh -->
-  <h2>Đã có mặt: <span id="count">0</span></h2>
-  <ul id="list"></ul>
+    <nav>
+      <button data-tab="scan" class="active">Quét thẻ</button>
+      <button data-tab="list">Có mặt / Vắng</button>
+      <button data-tab="students">Học sinh</button>
+    </nav>
 
-  <!-- Thư viện đọc QR, phải nằm TRƯỚC app.js -->
+    <main>
+      <!-- Chọn buổi lễ: dùng chung cho tab Quét và tab Danh sách -->
+      <section id="mass-box" class="card">
+        <label>Buổi lễ <select id="mass-select"></select></label>
+        <details>
+          <summary>+ Thêm buổi lễ</summary>
+          <form id="mass-form">
+            <input id="mass-date" type="date" required>
+            <input id="mass-title" placeholder="Ví dụ: Lễ sáng" required>
+            <button>Tạo buổi</button>
+          </form>
+        </details>
+      </section>
+
+      <section id="tab-scan" class="card">
+        <div id="reader"></div>
+        <button id="camera-btn">Bật camera</button>
+        <p class="big">Đã có mặt: <strong id="scan-count">0</strong></p>
+      </section>
+
+      <section id="tab-list" class="card" hidden>
+        <div class="filters">
+          <button data-filter="all" class="active">Tất cả</button>
+          <button data-filter="present">Có mặt <span id="n-present"></span></button>
+          <button data-filter="absent">Vắng <span id="n-absent"></span></button>
+        </div>
+        <ul id="attendance-list" class="rows"></ul>
+      </section>
+
+      <section id="tab-students" hidden>
+        <form id="student-form" class="card">
+          <h2 id="form-title">Thêm học sinh</h2>
+          <label>Tên thánh <input id="saint"></label>
+          <label>Họ và tên <input id="name" required></label>
+          <label>Ngày sinh <input id="birth" type="date" required></label>
+          <label>Giới tính
+            <select id="gender" required>
+              <option value="">-- Chọn --</option>
+              <option>Nam</option>
+              <option>Nữ</option>
+            </select>
+          </label>
+          <label>Lớp giáo lý <input id="class" required></label>
+          <button id="save-btn">Thêm và tạo mã</button>
+          <button id="cancel-edit" type="button" class="ghost" hidden>Hủy sửa</button>
+        </form>
+        <div class="card">
+          <input id="search" type="search" placeholder="Tìm theo tên, mã, lớp">
+          <button id="print-all" class="ghost">In thẻ các em đang hiện</button>
+          <ul id="student-list" class="rows"></ul>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Hộp thông tin 1 học sinh -->
+  <dialog id="detail">
+    <div class="qr-card"><div id="detail-qr"></div><b id="detail-code"></b><span id="detail-name"></span></div>
+    <p id="detail-info"></p>
+    <ul id="detail-history" class="rows"></ul>
+    <button id="detail-print">In thẻ</button>
+    <button id="detail-edit" class="ghost">Sửa thông tin</button>
+    <button id="detail-toggle" class="ghost"></button>
+    <button id="detail-close" class="ghost">Đóng</button>
+  </dialog>
+
+  <!-- Vùng chỉ hiện khi in -->
+  <div id="print-area"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="app.js?v=4"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="config.js?v=1"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
