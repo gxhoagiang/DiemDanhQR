@@ -4,13 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Điểm danh đi lễ</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <meta name="theme-color" content="#1f3a68">
+  <!-- Font Be Vietnam Pro: hiển thị tiếng Việt giống nhau trên mọi máy -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <div id="popup" role="status"></div>
 
   <!-- Màn hình đăng nhập -->
   <main id="login-view" class="card narrow" hidden>
+    <div class="logo big-logo">✓</div>
     <h1>Điểm danh đi lễ</h1>
     <p class="muted">Chỉ dành cho tài khoản được cấp quyền</p>
     <form id="login-form">
@@ -23,16 +29,16 @@
   <!-- Màn hình chính -->
   <div id="app-view" hidden>
     <header>
-      <strong>Điểm danh đi lễ</strong>
+      <strong class="brand"><span class="logo">✓</span>Điểm danh đi lễ</strong>
       <span class="head-buttons"><button id="password-btn" class="ghost">Đổi mật khẩu</button><span id="role-name"></span><button id="logout" class="ghost">Đăng xuất</button></span>
     </header>
 
     <nav>
-      <button data-tab="scan" class="active need-edit">Quét thẻ</button>
-      <button data-tab="list">Có mặt / Vắng</button>
-      <button data-tab="students">Học sinh</button>
-      <button data-tab="stats">Thống kê</button>
-      <button data-tab="accounts" class="need-admin">Tài khoản</button>
+      <button data-tab="scan" class="active need-edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></svg><span>Quét thẻ</span></button>
+      <button data-tab="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><span>Có mặt / Vắng</span></button>
+      <button data-tab="students"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.500 2.4 6.500 6M16 5a3.2 3.2 0 0 1 0 6M18 14.500c2.2.8 3.5 2.800 3.500 5.500"/></svg><span>Học sinh</span></button>
+      <button data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20v-7M22 20H2"/></svg><span>Thống kê</span></button>
+      <button data-tab="accounts" class="need-admin"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Tài khoản</span></button>
     </nav>
 
     <main>
@@ -99,7 +105,7 @@
           <p class="muted">Trong Excel xếp 5 cột: <b>Tên thánh, Họ và tên, Ngày sinh (ngày/tháng/năm), Giới tính (Nam/Nữ), Lớp</b>. Bôi đen các dòng (không lấy dòng tiêu đề), Ctrl+C rồi dán vào ô dưới.</p>
           <textarea id="import-text" rows="6"></textarea>
           <button id="import-btn">Nhập danh sách</button>
-          <pre id="import-errors"></pre>
+          <pre id="paste-errors"></pre>
         </details>
         <div class="card">
           <input id="search" type="search" placeholder="Tìm theo tên, mã, lớp">
@@ -155,6 +161,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

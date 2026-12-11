@@ -447,7 +447,7 @@ $("import-btn").addEventListener("click", async () => {
   });
 
   // Có lỗi thì không nhập gì cả, để sửa xong dán lại
-  $("import-errors").textContent = errors.join("\n");
+  $("paste-errors").textContent = errors.join("\n");
   if (errors.length) return popup("Có dòng sai, chưa nhập em nào", "red");
   if (!rows.length) return popup(`Không có em mới (bỏ qua ${skipped} em trùng)`, "orange");
   if (!confirm(`Nhập ${rows.length} em mới? (bỏ qua ${skipped} em trùng)`)) return;
