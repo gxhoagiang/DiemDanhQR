@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Điểm danh đi lễ</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <div id="popup" role="status"></div>
@@ -24,25 +24,31 @@
   <div id="app-view" hidden>
     <header>
       <strong>Điểm danh đi lễ</strong>
-      <button id="logout" class="ghost">Đăng xuất</button>
+      <span class="head-buttons"><button id="password-btn" class="ghost">Đổi mật khẩu</button><button id="logout" class="ghost">Đăng xuất</button></span>
     </header>
 
     <nav>
       <button data-tab="scan" class="active">Quét thẻ</button>
       <button data-tab="list">Có mặt / Vắng</button>
       <button data-tab="students">Học sinh</button>
+      <button data-tab="stats">Thống kê</button>
     </nav>
 
     <main>
       <!-- Chọn buổi lễ: dùng chung cho tab Quét và tab Danh sách -->
       <section id="mass-box" class="card">
         <label>Buổi lễ <select id="mass-select"></select></label>
-        <details>
+        <div class="filters">
+          <button id="mass-edit" class="ghost">Sửa buổi</button>
+          <button id="mass-delete" class="ghost danger">Xóa buổi</button>
+        </div>
+        <details id="mass-details">
           <summary>+ Thêm buổi lễ</summary>
           <form id="mass-form">
             <input id="mass-date" type="date" required>
             <input id="mass-title" placeholder="Ví dụ: Lễ sáng" required>
-            <button>Tạo buổi</button>
+            <button id="mass-save">Tạo buổi</button>
+            <button id="mass-cancel" type="button" class="ghost" hidden>Hủy sửa</button>
           </form>
         </details>
       </section>
@@ -54,11 +60,13 @@
       </section>
 
       <section id="tab-list" class="card" hidden>
+        <label>Lớp <select id="class-filter"></select></label>
         <div class="filters">
           <button data-filter="all" class="active">Tất cả</button>
           <button data-filter="present">Có mặt <span id="n-present"></span></button>
           <button data-filter="absent">Vắng <span id="n-absent"></span></button>
         </div>
+        <button id="export-mass" class="ghost">Xuất Excel buổi này</button>
         <ul id="attendance-list" class="rows"></ul>
       </section>
 
@@ -80,10 +88,33 @@
           <button id="cancel-edit" type="button" class="ghost" hidden>Hủy sửa</button>
         </form>
         <div class="card">
+          <h2>Nhập từ file Excel</h2>
+          <button id="template-btn" type="button" class="ghost">Tải file mẫu</button>
+          <label>Chọn file đã điền <input id="excel-file" type="file" accept=".xlsx,.xls,.csv"></label>
+          <ul id="import-errors" class="rows"></ul>
+        </div>
+        <details class="card">
+          <summary>+ Nhập nhiều em từ Excel</summary>
+          <p class="muted">Trong Excel xếp 5 cột: <b>Tên thánh, Họ và tên, Ngày sinh (ngày/tháng/năm), Giới tính (Nam/Nữ), Lớp</b>. Bôi đen các dòng (không lấy dòng tiêu đề), Ctrl+C rồi dán vào ô dưới.</p>
+          <textarea id="import-text" rows="6"></textarea>
+          <button id="import-btn">Nhập danh sách</button>
+          <pre id="import-errors"></pre>
+        </details>
+        <div class="card">
           <input id="search" type="search" placeholder="Tìm theo tên, mã, lớp">
           <button id="print-all" class="ghost">In thẻ các em đang hiện</button>
+          <button id="export-students" class="ghost">Xuất Excel danh sách học sinh</button>
           <ul id="student-list" class="rows"></ul>
         </div>
+      </section>
+
+      <section id="tab-stats" class="card" hidden>
+        <label>Tháng <input id="month" type="month"></label>
+        <label>Lớp <select id="stats-class"></select></label>
+        <p id="stats-summary" class="muted"></p>
+        <button id="export-stats" class="ghost">Xuất Excel thống kê</button>
+        <button id="backup" class="ghost">Sao lưu toàn bộ lượt điểm danh</button>
+        <ul id="stats-list" class="rows"></ul>
       </section>
     </main>
   </div>
@@ -99,13 +130,25 @@
     <button id="detail-close" class="ghost">Đóng</button>
   </dialog>
 
+  <!-- Hộp đổi mật khẩu -->
+  <dialog id="password-dialog">
+    <form id="password-form">
+      <h2>Đổi mật khẩu</h2>
+      <label>Mật khẩu mới <input id="pass1" type="password" minlength="8" required autocomplete="new-password"></label>
+      <label>Nhập lại <input id="pass2" type="password" minlength="8" required autocomplete="new-password"></label>
+      <button>Lưu</button>
+      <button id="password-close" type="button" class="ghost">Đóng</button>
+    </form>
+  </dialog>
+
   <!-- Vùng chỉ hiện khi in -->
   <div id="print-area"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

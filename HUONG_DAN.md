@@ -67,6 +67,22 @@ File `tao-the.html` cũ không còn cần nữa.
 
 Thẻ `HS0001` in lúc trước sẽ ứng với em **đầu tiên** bạn thêm. Hãy in thẻ mới từ web cho chắc.
 
+## Nhập nhiều học sinh từ Excel
+1. Tab **Học sinh** → **Tải file mẫu** (`mau_hoc_sinh.xlsx`).
+2. Xóa dòng mẫu, điền mỗi em một dòng. Giữ nguyên tên 5 cột. Ngày sinh gõ kiểu `20/03/2015`. Giới tính là `Nam` hoặc `Nữ`. Tên thánh được để trống.
+3. **Chọn file đã điền**, đọc thông báo rồi bấm **OK**.
+4. Dòng lỗi được liệt kê kèm số dòng. Sửa rồi nhập lại: em đã có (trùng họ tên và ngày sinh) sẽ được bỏ qua.
+
+File chứa thông tin thật **không được** chép vào kho GitHub.
+
+## Tính năng thêm
+- **Sửa buổi / Xóa buổi**: ngay dưới ô chọn buổi lễ. Xóa buổi là mất luôn lượt điểm danh của buổi đó.
+- **Xuất Excel**: tải file `.csv`, mở bằng Excel.
+- **Nhập nhiều em**: tab Học sinh, dán 5 cột từ Excel.
+- **Thống kê**: số buổi đi và vắng theo tháng. Em mới thêm giữa tháng vẫn bị tính vắng các buổi trước đó.
+- **Sao lưu**: nút trong tab Thống kê, nên tải mỗi tháng cùng với danh sách học sinh.
+- **Tiếng bíp**: bật sau khi bấm **Bật camera**. iPhone gạt im lặng thì có thể không nghe.
+
 ## Lỗi hay gặp
 | Hiện tượng | Kiểm tra |
 |---|---|
