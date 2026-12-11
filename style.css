@@ -89,8 +89,25 @@ main.narrow { max-width: 380px; width: calc(100% - 24px); margin: 9vh auto; padd
 #popup { display: none; position: fixed; top: 12px; left: 12px; right: 12px; z-index: 99; max-width: 520px; margin: 0 auto; padding: 16px; border-radius: 14px; color: white; font-size: 18px; font-weight: 600; text-align: center; box-shadow: 0 10px 30px #0004; }
 dialog { width: min(92vw, 400px); border: 0; border-radius: 18px; padding: 20px; color: var(--text); box-shadow: 0 20px 60px #0005; }
 dialog::backdrop { background: #10182899; }
-.qr-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px; background: white; text-align: center; }
 #print-area { display: none; }
+
+/* ===== Thẻ học sinh: đo bằng mm để in đúng kích thước thật ===== */
+.id-card { width: 85.6mm; height: 54mm; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; background: white; color: #1c2433; border: 0.3mm solid #b9c2d3; border-radius: 3mm; text-align: left; line-height: 1.3;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.id-head { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 13mm; flex: none; padding: 0 2mm; background: #1f3a68; color: white; border-bottom: 1mm solid #c8a24a; text-align: center; }
+.id-head b { max-width: 100%; font-size: 10.5pt; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+.id-head span { font-size: 6.5pt; letter-spacing: 0.2mm; color: #f1dfae; }
+.id-body { flex: 1; display: flex; align-items: center; gap: 2.5mm; padding: 2mm 2.5mm; min-height: 0; }
+.id-photo { width: 18mm; height: 24mm; flex: none; display: grid; place-items: center; border: 0.3mm dashed #9aa5b8; border-radius: 1.5mm; color: #9aa5b8; font-size: 7pt; }
+.id-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.8mm; font-size: 7.5pt; overflow-wrap: anywhere; }
+.id-saint { font-size: 8pt; font-weight: 600; color: #8a6a14; }
+.id-name { font-size: 10.5pt; line-height: 1.2; color: #1f3a68; }
+.id-name.long { font-size: 8.8pt; }
+.id-side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 0.5mm; font-size: 8pt; }
+.id-qr { width: 23mm; height: 23mm; }
+.id-qr img, .id-qr canvas { width: 100%; height: 100%; }
+@media screen and (max-width: 420px) { #detail .id-card { zoom: 0.9; } }
+@media screen and (max-width: 360px) { #detail .id-card { zoom: 0.78; } }
 
 /* ===== 8. Điện thoại: thanh tab nằm dưới đáy, dễ bấm bằng ngón cái ===== */
 @media (max-width: 600px) {
@@ -105,10 +122,11 @@ dialog::backdrop { background: #10182899; }
 /* ===== 9. Phân quyền: ẩn thứ không dùng được (database mới là nơi chặn thật) ===== */
 body.role-viewer .need-edit, body.role-viewer .need-admin, body.role-editor .need-admin { display: none !important; }
 
-/* ===== 10. Khi in thẻ ===== */
+/* ===== 10. Khi in thẻ: 2 cột x 5 hàng = 10 thẻ mỗi tờ A4 ===== */
+@page { size: A4; margin: 8mm; }
 @media print {
   body { background: white; }
   body > * { display: none !important; }
-  body > #print-area { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
-  #print-area .qr-card { border: 1px dashed #999; break-inside: avoid; }
+  body > #print-area { display: grid !important; grid-template-columns: repeat(2, 85.6mm); justify-content: center; gap: 2mm 4mm; }
+  #print-area .id-card { margin: 0; break-inside: avoid; }
 }

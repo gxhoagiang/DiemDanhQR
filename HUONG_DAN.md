@@ -97,6 +97,13 @@ Tài khoản **Chỉ xem** vẫn thấy được thông tin học sinh, nên ch�
 
 **Điểm danh chung hay theo lớp**: chọn ở ô **Điểm danh cho**.
 
+## Thẻ học sinh
+Thêm vào cuối `config.js` (thay bằng tên giáo xứ thật):
+```js
+const CARD_ORG = "GIÁO XỨ ...";
+```
+Khi in: chọn khổ **A4**, tỉ lệ **100%**, bật **Background graphics** (Đồ họa nền). In thử một tờ rồi quét trước khi in hết.
+
 ## Lỗi hay gặp
 | Hiện tượng | Kiểm tra |
 |---|---|

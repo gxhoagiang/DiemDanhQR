@@ -460,14 +460,45 @@ $("import-btn").addEventListener("click", async () => {
 
 function drawQr(box, code) {
   box.replaceChildren();
-  new QRCode(box, { text: code, width: 200, height: 200 });
+  new QRCode(box, { text: code, width: 240, height: 240 });
+}
+
+// Tên giáo xứ in trên thẻ: thêm dòng const CARD_ORG = "..."; vào config.js
+const cardOrg = () => (typeof CARD_ORG === "undefined" ? "GIÁO XỨ ..." : CARD_ORG);
+
+// Năm học: từ tháng 8 trở đi tính là năm học mới
+function schoolYear() {
+  const [y, m] = today().split("-").map(Number);
+  return m >= 8 ? `${y} - ${y + 1}` : `${y - 1} - ${y}`;
+}
+
+// Tạo một thẻ học sinh (dùng cho cả xem trước và in)
+function makeCard(s) {
+  const card = el("div", "", "id-card");
+
+  const head = el("div", "", "id-head");
+  head.append(el("b", cardOrg()), el("span", `THẺ HỌC SINH GIÁO LÝ · ${schoolYear()}`));
+
+  const body = el("div", "", "id-body");
+  const info = el("div", "", "id-info");
+  if (s.saint_name) info.append(el("span", s.saint_name, "id-saint"));
+  info.append(el("strong", s.full_name, s.full_name.length > 20 ? "id-name long" : "id-name"));
+  if (s.birth_date) info.append(el("span", "Sinh ngày: " + showDate(s.birth_date)));
+  info.append(el("span", "Lớp: " + (s.class_name || "")));
+
+  const side = el("div", "", "id-side");
+  const qr = el("div", "", "id-qr");
+  drawQr(qr, s.code);
+  side.append(qr, el("b", s.code));
+
+  body.append(el("div", "Ảnh", "id-photo"), info, side);
+  card.append(head, body);
+  return card;
 }
 
 async function openDetail(s) {
   current = s;
-  drawQr($("detail-qr"), s.code);
-  $("detail-code").textContent = s.code;
-  $("detail-name").textContent = fullName(s);
+  $("detail-card").replaceChildren(makeCard(s));
   $("detail-info").textContent = [
     "Ngày sinh: " + (s.birth_date ? showDate(s.birth_date) : "(chưa có)"),
     "Giới tính: " + (s.gender || "(chưa có)"),
@@ -500,13 +531,7 @@ $("detail-toggle").addEventListener("click", async () => {
 });
 
 function printCards(list) {
-  $("print-area").replaceChildren(...list.map((s) => {
-    const card = el("div", "", "qr-card");
-    const qr = el("div");
-    drawQr(qr, s.code);
-    card.append(qr, el("b", s.code), el("span", fullName(s)));
-    return card;
-  }));
+  $("print-area").replaceChildren(...list.map(makeCard));
   $("detail").close();
   setTimeout(() => window.print(), 300); // đợi vẽ xong mã QR
 }
