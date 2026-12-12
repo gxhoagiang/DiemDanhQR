@@ -191,7 +191,8 @@ Cái mới:
 
 ### Cách dùng tab "Điểm"
 - **Admin** bấm "+ Tạo bảng điểm mới": chọn năm học (dạng `2026-2027`) và lớp. Mỗi (năm học, lớp) là một bảng, tự đưa các em đang sinh hoạt của lớp vào.
-- "Đánh SBD" đánh số 001, 002… theo thứ tự tên; có thể sửa tay từng SBD (không được trùng). SBD khác mã học sinh HS0001.
+- SBD chính là mã học sinh (HS0001…), không đánh số riêng.
+- Trên điện thoại: chạm vào tên em để mở khung "Nhập từng em" với 36 ô to, có nút Em trước / Em sau.
 - 36 cột điểm: Bài 1–30, KTTX 1–4, GK, CK. Điểm 0–10, dấu phẩy hay chấm đều được, tối đa 2 số lẻ. **Ô trống khác điểm 0**: ô trống không được tính vào trung bình.
 - Điểm TB = trung bình cộng các ô đã nhập (không hệ số). Khi chưa đủ 36 ô là "tạm tính" và trạng thái "Chưa hoàn thành".
 - Tự lưu mỗi khi nhập xong một ô (rời ô hoặc Enter). Trạng thái ở trên: Đang lưu / Đã lưu / Lưu thất bại (bấm "Thử lưu lại"). Nếu người khác vừa sửa cùng ô, web không ghi đè mà báo để tải lại.

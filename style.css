@@ -177,8 +177,8 @@ table.grid thead th { position: sticky; top: 0; z-index: 3; background: #e5e7eb;
 table.grid thead tr:nth-child(2) th { top: 30px; }
 table.grid th.grp-a { background: #dceafa; } table.grid th.grp-b { background: #ddf3e4; } table.grid th.grp-c { background: #fce9cc; }
 table.grid .g-stt { position: sticky; left: 0; z-index: 2; min-width: 36px; }
-table.grid .g-sbd { position: sticky; left: 36px; z-index: 2; min-width: 60px; }
-table.grid .g-name { position: sticky; left: 96px; z-index: 2; min-width: 190px; text-align: left; padding: 4px 8px; }
+table.grid .g-sbd { position: sticky; left: 36px; z-index: 2; min-width: 76px; padding: 0 6px; }
+table.grid .g-name { position: sticky; left: 112px; z-index: 2; min-width: 190px; text-align: left; padding: 4px 8px; }
 table.grid thead .g-stt, table.grid thead .g-sbd, table.grid thead .g-name { z-index: 4; }
 table.grid .g-name small { display: block; color: var(--muted); font-size: 11px; }
 table.grid input.g { width: 46px; margin: 0; padding: 7px 2px; border: 0; border-radius: 0; text-align: center; background: transparent; }
@@ -195,7 +195,21 @@ table.grid td.st { padding: 0 8px; font-weight: 600; } table.grid td.st.full { c
 #grade-history-list { padding-left: 18px; max-height: 60vh; overflow: auto; }
 #grade-history-list small { display: block; color: var(--muted); }
 @media (max-width: 600px) {
-  table.grid .g-stt, table.grid .g-sbd { position: static; }
-  table.grid .g-name { left: 0; min-width: 130px; }
-  table.grid input.g { width: 44px; padding: 10px 2px; }
+  table.grid .g-stt, table.grid .g-sbd { display: none; }
+  table.grid .g-name { left: 0; min-width: 118px; max-width: 118px; white-space: normal; font-size: 12px; padding: 4px 6px; box-shadow: 2px 0 4px #0001; }
+  table.grid .g-name small { display: block; }
+  table.grid input.g { width: 44px; padding: 12px 2px; font-size: 16px; }
 }
+@media (min-width: 601px) { table.grid .g-name small { display: none; } }
+
+#grade-student-dialog { width: min(96vw, 520px); max-height: 92vh; overflow: auto; padding: 14px; }
+#grade-student-dialog h3 { margin: 0; }
+.gs-fields h4 { margin: 12px 0 6px; color: var(--main); }
+.gs-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.gs-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.gs-grid input { width: 100%; margin: 0; padding: 10px 2px; text-align: center; font-size: 17px; }
+.gs-grid input.bad { background: #fcdcdc; border-color: var(--red); }
+.gs-avg { font-weight: 700; margin: 10px 0 4px; }
+#grade-student-dialog .row { display: flex; gap: 8px; margin-top: 8px; } #grade-student-dialog .row button { flex: 1; }
+table.grid .g-name.g-click { cursor: pointer; }
+table.grid .g-name.g-click:hover { background: var(--main-soft); }

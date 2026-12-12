@@ -192,7 +192,6 @@
             <select id="grade-dec"><option value="2">2 chữ số</option><option value="1">1 chữ số</option></select>
           </label>
           <div class="filters need-admin">
-            <button id="grade-number" class="ghost">Đánh SBD tự động</button>
             <button id="grade-sync" class="ghost">Thêm em mới của lớp</button>
             <button id="grade-lock" class="ghost">Khóa bảng điểm</button>
             <button id="grade-history" class="ghost">Lịch sử chỉnh sửa</button>
@@ -270,6 +269,18 @@
     <button id="detail-close" class="ghost">Đóng</button>
   </dialog>
 
+  <dialog id="grade-student-dialog" class="card">
+    <h3 id="gs-title"></h3>
+    <p id="gs-sub" class="muted"></p>
+    <div id="gs-fields" class="gs-fields"></div>
+    <p id="gs-avg" class="gs-avg"></p>
+    <p id="gs-save" class="save-state" aria-live="polite"></p>
+    <div class="row">
+      <button type="button" id="gs-prev" class="ghost">← Em trước</button>
+      <button type="button" id="gs-next" class="ghost">Em sau →</button>
+      <button type="button" id="gs-close">Xong</button>
+    </div>
+  </dialog>
   <dialog id="grade-history-dialog">
     <h2>Lịch sử chỉnh sửa bảng điểm</h2>
     <p class="muted">200 thay đổi mới nhất của bảng này.</p>
