@@ -451,6 +451,8 @@ $("export-mass").addEventListener("click", async () => {
 async function loadStudents() {
   students = await fetchAll(() => db.from("students").select("*").order("code"), true);
   fillClasses($("class-filter"));
+  fillClasses($("print-class"));
+  $("print-class").options[0].text = "-- Chọn lớp --";
   renderStudents();
   renderPromote();
 }
@@ -659,6 +661,13 @@ function printCards(list) {
 }
 
 $("detail-print").addEventListener("click", () => printCards([current]));
+$("print-class-btn").addEventListener("click", () => {
+  const name = $("print-class").value;
+  if (!name) return popup("Hãy chọn lớp cần in thẻ", "orange");
+  const list = students.filter((s) => s.active && s.class_name === name).sort(byName);
+  if (!list.length) return popup("Lớp này chưa có em nào đang sinh hoạt", "orange");
+  if (confirm(`In thẻ cho ${list.length} em lớp ${name}?`)) printCards(list);
+});
 $("print-all").addEventListener("click", () => printCards(searchResult().filter((s) => s.active)));
 
 // ===== Nhập học sinh từ Excel =====

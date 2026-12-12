@@ -212,3 +212,6 @@ Web: `git revert` commit v10. Database: `hoan_tac_nang_cap_4.sql` (xóa hết b�
 
 ### Ngày sinh và giới tính có thể để trống
 Khi nhập Excel, dán danh sách hoặc thêm từng em, hai cột này để trống được, bổ sung sau bằng nút Sửa. Nếu có điền mà sai (ví dụ giới tính khác Nam/Nữ) thì web báo lỗi và không nhập gì. Em thiếu ngày sinh được coi là trùng khi trùng cả họ tên và lớp.
+
+### In thẻ theo lớp
+Tab "Học sinh" > mục "In thẻ theo lớp": chọn lớp rồi bấm "In thẻ cả lớp đã chọn". Chỉ in các em đang sinh hoạt, sắp theo tên. Trong hộp thoại in nên chọn khổ giấy đúng với thẻ và tắt "Headers and footers".
