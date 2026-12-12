@@ -65,17 +65,17 @@
     <main>
       <!-- Chọn buổi lễ: dùng chung cho tab Quét và tab Danh sách -->
       <section id="mass-box" class="card">
-        <label>Buổi lễ <select id="mass-select"></select></label>
-        <label>Điểm danh cho <select id="class-filter"></select></label>
-        <label class="need-edit">Tên người quét <input id="scanner-name" placeholder="Ví dụ: Nguyễn Văn A" maxlength="40" autocomplete="off"></label>
-        <p id="mass-status" class="muted"></p>
-        <div class="filters need-edit">
+        <label class="mb-main">Buổi lễ <select id="mass-select"></select></label>
+        <p id="mass-status" class="mass-status"></p>
+        <div class="mb-two">
+          <label>Điểm danh cho <select id="class-filter"></select></label>
+          <label class="need-edit">Tên người quét <input id="scanner-name" placeholder="Ví dụ: Nguyễn Văn A" maxlength="40" autocomplete="off"></label>
+        </div>
+        <div class="mass-actions need-edit">
           <button id="mass-close" class="ghost">Kết thúc buổi</button>
           <button id="mass-reopen" class="ghost need-admin">Mở lại buổi</button>
-        </div>
-        <div class="filters need-edit">
-          <button id="mass-edit" class="ghost">Sửa buổi</button>
-          <button id="mass-delete" class="ghost danger need-admin">Xóa buổi</button>
+          <button id="mass-edit" class="ghost">Sửa</button>
+          <button id="mass-delete" class="ghost danger need-admin">Xóa</button>
         </div>
         <details id="mass-details" class="need-edit">
           <summary>+ Thêm buổi lễ</summary>

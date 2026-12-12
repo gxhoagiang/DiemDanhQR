@@ -174,10 +174,14 @@ $("logout").addEventListener("click", async () => {
 // ===== 3. Buổi lễ =====
 async function loadMasses(selectId) {
   masses = await fetchAll(() => db.from("masses").select("*").order("mass_date", { ascending: false }).order("id", { ascending: false }), true);
+  // mới nhất xếp trên; cùng ngày thì Thánh lễ trước Giáo lý
+  masses.sort((a, b) => b.mass_date.localeCompare(a.mass_date) || (kindOf(a) === "Lễ" ? 0 : 1) - (kindOf(b) === "Lễ" ? 0 : 1) || b.id - a.id);
   const select = $("mass-select");
   const now = today();
   const option = (m) => {
-    const node = el("option", `${showDate(m.mass_date)} - ${m.title}`);
+    // "13/12 · TL · CN III Mùa Vọng": ngắn gọn, nhìn là biết ngày và loại buổi (năm chỉ hiện khi khác năm nay)
+    const day = showDate(m.mass_date).slice(0, m.mass_date.slice(0, 4) === now.slice(0, 4) ? 5 : 10);
+    const node = el("option", `${day} · ${kindOf(m) === "Học" ? "GL" : "TL"} · ${m.title}`);
     node.value = m.id;
     return node;
   };
@@ -188,7 +192,7 @@ async function loadMasses(selectId) {
     return node;
   };
   const past = masses.filter((m) => m.mass_date <= now);          // hôm nay và đã qua: mới nhất xếp trên
-  const soon = masses.filter((m) => m.mass_date > now).reverse(); // sắp tới: gần nhất xếp trên
+  const soon = masses.filter((m) => m.mass_date > now).sort((a, b) => a.mass_date.localeCompare(b.mass_date) || (kindOf(a) === "Lễ" ? 0 : 1) - (kindOf(b) === "Lễ" ? 0 : 1)); // sắp tới: gần nhất xếp trên
   select.replaceChildren(...(soon.length
     ? [past.length && group("Hôm nay và đã qua", past), group("Sắp tới", soon)].filter(Boolean)
     : past.map(option)));

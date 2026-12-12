@@ -213,3 +213,21 @@ table.grid td.st { padding: 0 8px; font-weight: 600; } table.grid td.st.full { c
 #grade-student-dialog .row { display: flex; gap: 8px; margin-top: 8px; } #grade-student-dialog .row button { flex: 1; }
 table.grid .g-name.g-click { cursor: pointer; }
 table.grid .g-name.g-click:hover { background: var(--main-soft); }
+
+/* ===== Khung chọn buổi lễ gọn hơn ===== */
+select { appearance: none; -webkit-appearance: none; padding-right: 36px; text-overflow: ellipsis; cursor: pointer;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1.5l6 6 6-6' fill='none' stroke='%231f3a68' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center; }
+#mass-box { padding: 14px 16px; }
+#mass-box .mb-main { margin-top: 0; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+#mass-box .mb-main select { margin-top: 4px; font-size: 16px; font-weight: 700; color: var(--main); background-color: var(--main-soft); border-color: #c9d3e6; }
+.mass-status { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.mass-status:empty { display: none; }
+.mb-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mb-two label { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.mb-two select, .mb-two input { margin-top: 4px; min-height: 42px; font-size: 15px; color: var(--text); }
+.mb-two label:only-child { grid-column: 1 / -1; }
+.mass-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.mass-actions button { width: auto; flex: 1 1 0; min-height: 38px; padding: 6px 12px; font-size: 13px; }
+#mass-box details { margin-top: 10px; padding-top: 2px; border-top: 1px solid var(--line); }
+#mass-box summary { margin-top: 8px; font-size: 14px; }
+@media (max-width: 340px) { .mb-two { grid-template-columns: 1fr; } .mb-two label { margin-top: 8px; } }

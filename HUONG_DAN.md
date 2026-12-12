@@ -215,3 +215,6 @@ Khi nhập Excel, dán danh sách hoặc thêm từng em, hai cột này để t
 
 ### In thẻ theo lớp
 Tab "Học sinh" > mục "In thẻ theo lớp": chọn lớp rồi bấm "In thẻ cả lớp đã chọn". Chỉ in các em đang sinh hoạt, sắp theo tên. Trong hộp thoại in nên chọn khổ giấy đúng với thẻ và tắt "Headers and footers".
+
+### Khung chọn buổi lễ
+Danh sách buổi hiện dạng "13/12 · TL · CN III Mùa Vọng" (TL = Thánh lễ, GL = Giáo lý; chỉ hiện năm khi khác năm nay). Cùng ngày thì Thánh lễ xếp trước Giáo lý. Nút Kết thúc/Mở lại/Sửa/Xóa nằm chung một hàng.
