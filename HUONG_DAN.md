@@ -104,6 +104,14 @@ const CARD_ORG = "GIÁO XỨ ...";
 ```
 Khi in: chọn khổ **A4**, tỉ lệ **100%**, bật **Background graphics** (Đồ họa nền). In thử một tờ rồi quét trước khi in hết.
 
+## Chuyển lớp cuối năm
+Tab **Học sinh** → **+ Chuyển lớp cuối năm** (chỉ Admin thấy).
+- **Chuyển một lớp**: chọn lớp cũ, gõ lớp mới.
+- **Chuyển toàn bộ**: gõ lớp mới cho từng lớp, tick **Nghỉ** cho lớp tốt nghiệp, bấm một lần. Web tính từ danh sách hiện tại nên không bị trộn lớp.
+- Mã QR và lịch sử điểm danh giữ nguyên. Nút **Hoàn tác** trả lại lần chuyển vừa rồi (còn hiệu lực đến khi đóng tab).
+- Nên **sao lưu** (tab Thống kê) trước khi chuyển.
+- Em tốt nghiệp (tick Nghỉ) giữ nguyên tên lớp cũ nhưng không còn bị tính vắng.
+
 ## Lỗi hay gặp
 | Hiện tượng | Kiểm tra |
 |---|---|
@@ -121,3 +129,19 @@ Khi in: chọn khổ **A4**, tỉ lệ **100%**, bật **Background graphics** (
 1. Thêm 2 học sinh giả, quét 1 em. Tab **Vắng** hiện ai?
 2. Đổi màu `--main` trong `style.css`.
 3. Đăng xuất rồi tải lại trang. Bạn thấy gì?
+
+## Nâng cấp v8 (lịch cả năm, TL/GL, báo cáo tháng)
+
+**Bước 1 - chạy SQL một lần:** mở file `nang_cap_2.sql`, chép toàn bộ vào Supabase > SQL Editor > Run. Chạy lại cũng không hỏng. Phải chạy TRƯỚC khi đưa web mới lên, vì web mới ghi thêm cột "người quét", "ghi chú", "loại buổi".
+
+**Bước 2 - chép file mới vào thư mục dự án** (không đè `config.js`), rồi `git add .`, `git commit -m "v8"`, `git push`.
+
+Cái mới:
+- **Loại buổi:** mỗi buổi là Thánh lễ (TL) hoặc Giáo lý (GL). Mỗi Chủ nhật tạo 2 buổi cùng ngày, khác tên. Buổi cũ có chữ "giáo lý" trong tên được SQL tự xếp vào GL.
+- **Nhập lịch cả năm:** ô "+ Nhập lịch cả năm từ Excel" trong khung buổi lễ. File 3 cột Ngày, Tên buổi, Loại. Có nút tải file mẫu.
+- **Buổi hôm nay tự được chọn** khi mở web. Buổi sắp tới nằm riêng nhóm "Sắp tới" và chưa điểm danh được. Buổi sắp tới và buổi hôm nay chưa kết thúc không bị tính là vắng.
+- **Tên người quét:** gõ một lần, máy nhớ. Ghi kèm mỗi lượt điểm danh (chỉ người được sửa mới thấy).
+- **Điểm danh tay** có hỏi lý do: quên thẻ, mất thẻ, thẻ hỏng, khác.
+- **Cảnh báo vắng liên tiếp** (mặc định 3 buổi, chỉnh được) ở đầu tab Thống kê, theo lớp và loại buổi đang chọn.
+- **Tìm không dấu:** gõ "nguyen van an" vẫn ra "Nguyễn Văn Ân".
+- **Báo cáo tháng theo mẫu bản thông báo** (tab Thống kê): cột Mã HS, Tên Thánh - Họ Và Tên, Tuần 1 đến Tuần 5, mỗi tuần có TL và GL. Có mặt ✓, vắng X, ô trống là chưa diễn ra hoặc tuần đó không có buổi. Chọn tháng và lớp rồi bấm "Xuất Excel báo cáo tháng" (chọn "Tất cả các lớp" thì mỗi lớp một sheet) hoặc "In báo cáo A4" (mỗi lớp một trang, có chỗ ký tên). Tuần tính từ thứ Hai đến Chủ nhật.

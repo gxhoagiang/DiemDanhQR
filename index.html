@@ -3,76 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Điểm Danh - Giáo Xứ Hòa Giang</title>
+  <title>Điểm danh đi lễ</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="favicon.png">
   <meta name="theme-color" content="#1f3a68">
   <!-- Font Be Vietnam Pro: hiển thị tiếng Việt giống nhau trên mọi máy -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=6">
-  <!-- Favicon Google & Trình duyệt web -->
-    <link rel="icon" type="image/png" sizes="96x96" href="./favicon.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="./favicon.png" />
-
-    <!-- Apple Touch Icon (Dành cho iOS/Safari) -->
-    <link
-      rel="apple-touch-icon"
-      sizes="57x57"
-      href="./favicon/apple-icon-57x57.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="60x60"
-      href="./favicon/apple-icon-60x60.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="72x72"
-      href="./favicon/apple-icon-72x72.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="76x76"
-      href="./favicon/apple-icon-76x76.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="114x114"
-      href="./favicon/apple-icon-114x114.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="120x120"
-      href="./favicon/apple-icon-120x120.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="144x144"
-      href="./favicon/apple-icon-144x144.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="152x152"
-      href="./favicon/apple-icon-152x152.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="180x180"
-      href="./favicon/apple-icon-180x180.png"
-    />
-
-    <!-- Android & PWA & Windows -->
-    <link rel="icon" type="image/png" sizes="192x192" href="./favicon.png" />
-    <meta name="msapplication-TileColor" content="#ffffff" />
-    <meta
-      name="msapplication-TileImage"
-      content="./favicon/ms-icon-144x144.png"
-    />
-    <meta name="theme-color" content="#ffffff" />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <div id="popup" role="status"></div>
@@ -109,6 +48,7 @@
       <section id="mass-box" class="card">
         <label>Buổi lễ <select id="mass-select"></select></label>
         <label>Điểm danh cho <select id="class-filter"></select></label>
+        <label class="need-edit">Tên người quét <input id="scanner-name" placeholder="Ví dụ: Thầy Phúc" maxlength="40" autocomplete="off"></label>
         <div class="filters need-edit">
           <button id="mass-edit" class="ghost">Sửa buổi</button>
           <button id="mass-delete" class="ghost danger need-admin">Xóa buổi</button>
@@ -117,10 +57,21 @@
           <summary>+ Thêm buổi lễ</summary>
           <form id="mass-form">
             <input id="mass-date" type="date" required>
-            <input id="mass-title" placeholder="Ví dụ: Lễ sáng" required>
+            <input id="mass-title" placeholder="Ví dụ: CN III Mùa Vọng" required>
+            <select id="mass-kind" aria-label="Loại buổi">
+              <option value="Lễ">Thánh lễ (TL)</option>
+              <option value="Học">Giáo lý (GL)</option>
+            </select>
             <button id="mass-save">Tạo buổi</button>
             <button id="mass-cancel" type="button" class="ghost" hidden>Hủy sửa</button>
           </form>
+        </details>
+        <details id="schedule-box" class="need-edit">
+          <summary>+ Nhập lịch cả năm từ Excel</summary>
+          <p class="muted">File Excel 3 cột: <b>Ngày</b> (ngày/tháng/năm), <b>Tên buổi</b>, <b>Loại</b> (Lễ hoặc Học, để trống thì tự đoán theo tên). Mỗi Chủ nhật thường có 2 dòng: một Thánh lễ, một Giáo lý. Buổi trùng ngày và tên đã có sẽ được bỏ qua.</p>
+          <button id="schedule-template" type="button" class="ghost">Tải file mẫu lịch</button>
+          <label>Chọn file lịch <input id="schedule-file" type="file" accept=".xlsx,.xls,.csv"></label>
+          <ul id="schedule-errors" class="rows"></ul>
         </details>
       </section>
 
@@ -170,6 +121,20 @@
           <button id="import-btn">Nhập danh sách</button>
           <pre id="paste-errors"></pre>
         </details>
+        <details class="card need-admin" id="promote-box">
+          <summary>+ Chuyển lớp cuối năm</summary>
+          <p class="muted">Chỉ tính các em đang sinh hoạt. Mã QR và lịch sử điểm danh giữ nguyên.</p>
+          <h2 class="gap">Chuyển một lớp</h2>
+          <label>Từ lớp <select id="move-from"></select></label>
+          <label>Sang lớp <input id="move-to" type="text" list="class-options" placeholder="Gõ hoặc chọn tên lớp mới"></label>
+          <button id="move-one">Chuyển lớp này</button>
+          <h2 class="gap">Chuyển toàn bộ một lần</h2>
+          <p class="muted">Gõ lớp mới cho từng lớp (để trống = giữ nguyên). Tick <b>Nghỉ</b> cho lớp tốt nghiệp hoặc nghỉ hẳn. Mọi thay đổi tính từ danh sách hiện tại, nên không bị trộn lớp dù thứ tự thế nào.</p>
+          <ul id="promote-list" class="rows"></ul>
+          <button id="move-all">Chuyển toàn bộ</button>
+          <button id="undo-move" class="ghost" hidden>Hoàn tác lần chuyển vừa rồi</button>
+          <datalist id="class-options"></datalist>
+        </details>
         <div class="card">
           <input id="search" type="search" placeholder="Tìm theo tên, mã, lớp">
           <button id="print-all" class="ghost need-edit">In thẻ các em đang hiện</button>
@@ -186,7 +151,25 @@
       <section id="tab-stats" class="card" hidden>
         <label>Tháng <input id="month" type="month"></label>
         <label>Lớp <select id="stats-class"></select></label>
+        <label>Loại buổi
+          <select id="stats-kind">
+            <option value="">Cả Thánh lễ và Giáo lý</option>
+            <option value="Lễ">Chỉ Thánh lễ (TL)</option>
+            <option value="Học">Chỉ Giáo lý (GL)</option>
+          </select>
+        </label>
+        <div id="streak-box" hidden>
+          <h2>⚠ Cần quan tâm</h2>
+          <p id="streak-text" class="muted"></p>
+          <ul id="streak-list" class="rows"></ul>
+        </div>
+        <label>Cảnh báo khi vắng liên tiếp từ <input id="streak-n" type="number" min="2" max="10" value="3"> buổi</label>
         <p id="stats-summary" class="muted"></p>
+        <h2 class="gap">Báo cáo theo mẫu bản thông báo</h2>
+        <p class="muted">Theo tháng và lớp đang chọn ở trên (chọn "Tất cả các lớp" thì mỗi lớp một trang/một sheet). Có mặt ghi ✓, vắng ghi X.</p>
+        <button id="report-excel" class="ghost need-edit">Xuất Excel báo cáo tháng</button>
+        <button id="report-print" class="ghost">In báo cáo A4</button>
+        <h2 class="gap">Khác</h2>
         <button id="export-stats" class="ghost need-edit">Xuất Excel thống kê</button>
         <button id="backup" class="ghost need-edit">Sao lưu toàn bộ lượt điểm danh</button>
         <ul id="stats-list" class="rows"></ul>
@@ -205,6 +188,25 @@
     <button id="detail-close" class="ghost">Đóng</button>
   </dialog>
 
+  <!-- Hộp lý do điểm danh tay -->
+  <dialog id="reason-dialog">
+    <form id="reason-form">
+      <h2>Điểm danh tay</h2>
+      <p id="reason-who" class="muted"></p>
+      <label>Lý do
+        <select id="reason-kind">
+          <option>Quên thẻ</option>
+          <option>Mất thẻ</option>
+          <option>Thẻ hỏng, không quét được</option>
+          <option>Khác</option>
+        </select>
+      </label>
+      <label>Ghi chú thêm (không bắt buộc) <input id="reason-note" maxlength="80" autocomplete="off"></label>
+      <button>Điểm danh</button>
+      <button id="reason-close" type="button" class="ghost">Hủy</button>
+    </form>
+  </dialog>
+
   <!-- Hộp đổi mật khẩu -->
   <dialog id="password-dialog">
     <form id="password-form">
@@ -218,12 +220,14 @@
 
   <!-- Vùng chỉ hiện khi in -->
   <div id="print-area"></div>
+  <div id="report-area"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

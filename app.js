@@ -95,6 +95,24 @@ async function run(query) {
 const fullName = (s) => [s.saint_name, s.full_name].filter(Boolean).join(" ");
 const massId = () => Number($("mass-select").value);
 
+// Bỏ dấu và chữ hoa để tìm "nguyen van" ra "Nguyễn Văn"
+const plain = (text) => String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replaceAll("đ", "d");
+
+// Loại buổi: "Lễ" = Thánh lễ (cột TL), "Học" = Giáo lý (cột GL)
+const KIND_TAG = { Lễ: "TL", Học: "GL" };
+const kindOf = (mass) => (mass.kind === "Học" ? "Học" : "Lễ");
+const guessKind = (title) => (plain(title).includes("giao ly") ? "Học" : "Lễ");
+
+// Sắp xếp theo tên gọi (từ cuối), giống cách xếp danh sách lớp
+function byName(a, b) {
+  const last = (s) => s.full_name.trim().split(/\s+/).pop();
+  return last(a).localeCompare(last(b), "vi") || a.full_name.localeCompare(b.full_name, "vi");
+}
+
+// Tên người quét: nhớ trên từng máy
+const NAME_KEY = "scannerName";
+const scannerName = () => $("scanner-name").value.trim();
+
 // Ngày hôm nay theo giờ của máy, dạng 2026-12-31
 function today() {
   const d = new Date();
@@ -146,19 +164,36 @@ $("logout").addEventListener("click", async () => {
 async function loadMasses(selectId) {
   masses = await run(db.from("masses").select("*").order("mass_date", { ascending: false }).order("id", { ascending: false }));
   const select = $("mass-select");
-  select.replaceChildren(...masses.map((m) => {
-    const option = el("option", `${showDate(m.mass_date)} - ${m.title}`);
-    option.value = m.id;
-    return option;
-  }));
+  const now = today();
+  const option = (m) => {
+    const node = el("option", `${showDate(m.mass_date)} - ${m.title}`);
+    node.value = m.id;
+    return node;
+  };
+  const group = (label, list) => {
+    const node = document.createElement("optgroup");
+    node.label = label;
+    node.append(...list.map(option));
+    return node;
+  };
+  const past = masses.filter((m) => m.mass_date <= now);          // hôm nay và đã qua: mới nhất xếp trên
+  const soon = masses.filter((m) => m.mass_date > now).reverse(); // sắp tới: gần nhất xếp trên
+  select.replaceChildren(...(soon.length
+    ? [past.length && group("Hôm nay và đã qua", past), group("Sắp tới", soon)].filter(Boolean)
+    : past.map(option)));
   if (!masses.length) select.append(new Option("Chưa có buổi lễ, hãy tạo bên dưới", ""));
-  if (selectId) select.value = selectId;
+  // Tự chọn: buổi vừa thao tác > Thánh lễ hôm nay > buổi hôm nay > buổi gần nhất đã qua > buổi sắp tới gần nhất
+  const todays = past.filter((m) => m.mass_date === now);
+  const auto = todays.find((m) => kindOf(m) === "Lễ") || todays[0] || past[0] || soon[0];
+  const pick = selectId || auto?.id;
+  if (pick) select.value = pick;
   await loadAttendance();
 }
 
 function resetMassForm() {
   editingMass = null;
   $("mass-title").value = "";
+  $("mass-kind").value = "Lễ";
   $("mass-date").value = today();
   $("mass-save").textContent = "Tạo buổi";
   $("mass-cancel").hidden = true;
@@ -168,7 +203,7 @@ $("mass-cancel").addEventListener("click", resetMassForm);
 
 $("mass-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const info = { mass_date: $("mass-date").value, title: $("mass-title").value.trim() };
+  const info = { mass_date: $("mass-date").value, title: $("mass-title").value.trim(), kind: $("mass-kind").value };
   if (!info.title) return popup("Hãy nhập tên buổi lễ", "orange");
   const edited = editingMass;
   const query = edited ? db.from("masses").update(info).eq("id", edited) : db.from("masses").insert(info);
@@ -184,6 +219,7 @@ $("mass-edit").addEventListener("click", () => {
   editingMass = mass.id;
   $("mass-date").value = mass.mass_date;
   $("mass-title").value = mass.title;
+  $("mass-kind").value = kindOf(mass);
   $("mass-save").textContent = "Lưu thay đổi";
   $("mass-cancel").hidden = false;
   $("mass-details").open = true;
@@ -207,15 +243,20 @@ $("mass-select").addEventListener("change", loadAttendance);
 // ===== 4. Điểm danh =====
 async function loadAttendance() {
   const id = massId();
-  const rows = id ? await run(db.from("attendance").select("student_id, scanned_at").eq("mass_id", id)) : [];
+  const rows = id ? await run(db.from("attendance").select("student_id, scanned_at, scanned_by, note").eq("mass_id", id)) : [];
   if (id !== massId()) return; // đã đổi buổi trong lúc chờ
-  present = new Map(rows.map((r) => [r.student_id, r.scanned_at]));
+  present = new Map(rows.map((r) => [r.student_id, r]));
   renderAttendance();
 }
 
-async function markPresent(student) {
+async function markPresent(student, note = "") {
   const id = massId();
-  const { error } = await db.from("attendance").insert({ mass_id: id, student_id: student.id });
+  const mass = masses.find((m) => m.id === id);
+  if (!mass) return popup("Hãy chọn hoặc tạo buổi lễ trước", "orange");
+  if (mass.mass_date > today()) return popup("Buổi này chưa diễn ra, chưa điểm danh được", "orange");
+  const by = scannerName();
+  if (!by) return popup("Hãy nhập tên người quét trước", "orange");
+  const { error } = await db.from("attendance").insert({ mass_id: id, student_id: student.id, scanned_by: by, note });
   // 23505 = trùng khóa: em này đã được điểm danh (có thể bởi máy khác)
   if (error && error.code !== "23505") return popup("Chưa lưu được: " + error.message, "red");
   if (error) popup(fullName(student) + " đã điểm danh rồi", "orange");
@@ -291,14 +332,17 @@ function renderAttendance() {
     const here = present.has(s.id);
     const li = el("li");
     const info = el("span", fullName(s));
-    const time = here ? " · " + new Date(present.get(s.id)).toLocaleTimeString("vi-VN") : "";
-    info.append(el("small", `${s.code} · ${s.class_name}${time}`));
+    const row = present.get(s.id);
+    const time = here ? " · " + new Date(row.scanned_at).toLocaleTimeString("vi-VN") : "";
+    const by = here && row.scanned_by && canEdit() ? " · bởi " + row.scanned_by : "";
+    info.append(el("small", `${s.code} · ${s.class_name}${time}${by}`));
+    if (here && row.note) info.append(el("small", "Điểm danh tay: " + row.note));
     const tag = el("b", here ? "Có mặt" : "Vắng", "tag " + (here ? "present" : "absent"));
     // Nút sửa tay: khi quên thẻ hoặc quét nhầm
     const button = el("button", here ? "Bỏ" : "Điểm danh", "ghost");
     button.addEventListener("click", async () => {
       if (!massId()) return popup("Hãy tạo buổi lễ trước", "orange");
-      if (!here) return markPresent(s);
+      if (!here) return askReason(s);
       if (!confirm(`Bỏ điểm danh ${fullName(s)}?`)) return;
       await run(db.from("attendance").delete().eq("mass_id", massId()).eq("student_id", s.id));
       await loadAttendance();
@@ -319,15 +363,39 @@ document.querySelectorAll("[data-filter]").forEach((button) => {
 
 $("class-filter").addEventListener("change", renderAttendance);
 
+// Điểm danh tay: hỏi lý do (quên thẻ, mất thẻ...) rồi mới ghi
+let reasonFor = null;
+function askReason(student) {
+  if (!massId()) return popup("Hãy tạo buổi lễ trước", "orange");
+  reasonFor = student;
+  $("reason-who").textContent = `${fullName(student)} (${student.code})`;
+  $("reason-note").value = "";
+  $("reason-dialog").showModal();
+}
+$("reason-close").addEventListener("click", () => $("reason-dialog").close());
+$("reason-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const note = [$("reason-kind").value, $("reason-note").value.trim()].filter(Boolean).join(": ");
+  const student = reasonFor;
+  $("reason-dialog").close(); // đóng trước để thông báo nổi không bị che
+  if (student) await markPresent(student, note);
+});
+
+$("scanner-name").addEventListener("input", () => {
+  try { localStorage.setItem(NAME_KEY, scannerName()); } catch { /* máy chặn lưu: bỏ qua */ }
+});
+
 $("export-mass").addEventListener("click", async () => {
   const mass = masses.find((m) => m.id === massId());
   if (!mass) return popup("Chưa chọn buổi lễ", "orange");
   await loadAttendance();
   downloadCsv(`diem-danh-${mass.mass_date}.csv`, [
-    ["Mã", "Tên thánh", "Họ và tên", "Lớp", "Trạng thái", "Giờ quét"],
-    ...classList().map((s) => [s.code, s.saint_name, s.full_name, s.class_name,
-      present.has(s.id) ? "Có mặt" : "Vắng",
-      present.has(s.id) ? new Date(present.get(s.id)).toLocaleTimeString("vi-VN") : ""]),
+    ["Mã", "Tên thánh", "Họ và tên", "Lớp", "Trạng thái", "Giờ quét", "Người quét", "Ghi chú"],
+    ...classList().map((s) => {
+      const row = present.get(s.id);
+      return [s.code, s.saint_name, s.full_name, s.class_name, row ? "Có mặt" : "Vắng",
+        row ? new Date(row.scanned_at).toLocaleTimeString("vi-VN") : "", row?.scanned_by ?? "", row?.note ?? ""];
+    }),
   ]);
 });
 
@@ -336,11 +404,12 @@ async function loadStudents() {
   students = await run(db.from("students").select("*").order("code"));
   fillClasses($("class-filter"));
   renderStudents();
+  renderPromote();
 }
 
 function searchResult() {
-  const key = $("search").value.trim().toLowerCase();
-  return students.filter((s) => `${s.code} ${fullName(s)} ${s.class_name}`.toLowerCase().includes(key));
+  const key = plain($("search").value.trim());
+  return students.filter((s) => plain(`${s.code} ${fullName(s)} ${s.class_name}`).includes(key));
 }
 
 function renderStudents() {
@@ -509,10 +578,11 @@ async function openDetail(s) {
   $("detail").showModal();
 
   const rows = await run(db.from("attendance").select("mass_id").eq("student_id", s.id));
-  const masses = await run(db.from("masses").select("*").order("mass_date", { ascending: false }).order("id", { ascending: false }));
+  const masses = (await run(db.from("masses").select("*").order("mass_date", { ascending: false }).order("id", { ascending: false })))
+    .filter((m) => m.mass_date <= today()); // buổi sắp tới chưa tính
   if (current !== s) return;
   const went = new Set(rows.map((r) => r.mass_id));
-  $("detail-info").textContent += ` · Đi lễ ${went.size}/${masses.length} buổi`;
+  $("detail-info").textContent += ` · Có mặt ${masses.filter((m) => went.has(m.id)).length}/${masses.length} buổi`;
   $("detail-history").replaceChildren(...masses.slice(0, 20).map((m) => {
     const li = el("li");
     const here = went.has(m.id);
@@ -547,7 +617,7 @@ const clean = (value) => String(value ?? "").normalize("NFC").trim().replace(/\s
 const same = (value) => clean(value).toLowerCase();
 
 // Đổi ngày trong Excel (số, hoặc chữ 20/03/2015) thành 2015-03-20. Sai thì trả về null.
-function toDate(value) {
+function toDate(value, allowFuture = false) {
   let y, m, d;
   if (typeof value === "number") {
     const parts = XLSX.SSF.parse_date_code(value);
@@ -561,7 +631,7 @@ function toDate(value) {
   const check = new Date(Date.UTC(y, m - 1, d));
   if (check.getUTCDate() !== d || check.getUTCMonth() !== m - 1) return null; // ví dụ 31/02
   const iso = check.toISOString().slice(0, 10);
-  return y >= 1900 && iso <= today() ? iso : null;
+  return y >= 1900 && y <= 2100 && (allowFuture || iso <= today()) ? iso : null;
 }
 
 // Đọc các dòng trong file, chia thành: hợp lệ, lỗi, trùng
@@ -641,27 +711,252 @@ $("excel-file").addEventListener("change", async (e) => {
   }
 });
 
+// ===== Nhập lịch cả năm từ Excel: Ngày | Tên buổi | Loại =====
+const SCHEDULE_HEADERS = ["Ngày", "Tên buổi", "Loại"];
+const KIND_WORDS = { le: "Lễ", tl: "Lễ", "thanh le": "Lễ", hoc: "Học", gl: "Học", "giao ly": "Học" };
+
+function checkSchedule(rows) {
+  const header = (rows[0] || []).map(same);
+  const [dateCol, titleCol, kindCol] = SCHEDULE_HEADERS.map((name) => header.indexOf(same(name)));
+  if (dateCol === -1 || titleCol === -1) return { fatal: "File thiếu cột: Ngày, Tên buổi (cột Loại có hay không đều được)" };
+
+  const key = (date, title) => date + "|" + same(title);
+  const seen = new Set(masses.map((m) => key(m.mass_date, m.title)));
+  const valid = [], errors = [];
+  let duplicates = 0;
+  rows.slice(1).forEach((row, index) => {
+    const [rawDate, rawTitle, rawKind] = [row[dateCol], row[titleCol], kindCol === -1 ? "" : row[kindCol]];
+    if (![rawDate, rawTitle, rawKind].some((v) => clean(v))) return; // dòng trống
+    const mass = { mass_date: toDate(rawDate, true), title: clean(rawTitle) };
+    const wrong = [];
+    if (!mass.mass_date) wrong.push("ngày sai (cần ngày/tháng/năm)");
+    if (!mass.title) wrong.push("thiếu tên buổi");
+    if (clean(rawKind)) {
+      mass.kind = KIND_WORDS[plain(clean(rawKind))];
+      if (!mass.kind) wrong.push("loại phải là Lễ hoặc Học");
+    } else mass.kind = guessKind(mass.title);
+
+    if (wrong.length) errors.push(`Dòng ${index + 2}: ${wrong.join(", ")}`);
+    else if (seen.has(key(mass.mass_date, mass.title))) duplicates++;
+    else {
+      seen.add(key(mass.mass_date, mass.title));
+      valid.push(mass);
+    }
+  });
+  return { valid, errors, duplicates };
+}
+
+$("schedule-template").addEventListener("click", () => {
+  const sheet = XLSX.utils.aoa_to_sheet([
+    SCHEDULE_HEADERS,
+    ["13/12/2026", "CN III Mùa Vọng (dòng mẫu, hãy xóa)", "Lễ"],
+    ["13/12/2026", "Giáo lý sau CN III Mùa Vọng (dòng mẫu, hãy xóa)", "Học"],
+  ]);
+  sheet["!cols"] = [{ wch: 14 }, { wch: 48 }, { wch: 10 }];
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "Lich");
+  XLSX.writeFile(book, "mau_lich_nam.xlsx");
+});
+
+$("schedule-file").addEventListener("change", async (e) => {
+  const input = e.target;
+  const file = input.files[0];
+  if (!file) return;
+  $("schedule-errors").replaceChildren();
+  input.disabled = true;
+  try {
+    const book = XLSX.read(await file.arrayBuffer(), { raw: true });
+    await loadMasses(massId()); // lấy lịch mới nhất để so trùng
+    const result = checkSchedule(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, blankrows: true, raw: true }));
+    if (result.fatal) return popup(result.fatal, "red");
+
+    const { valid, errors, duplicates } = result;
+    $("schedule-errors").replaceChildren(...errors.map((text) => el("li", text)));
+    if (!valid.length) return popup(`Không có buổi nào để thêm (lỗi ${errors.length}, trùng ${duplicates})`, "orange");
+    const tl = valid.filter((m) => m.kind === "Lễ").length;
+    if (!confirm(`Thêm ${valid.length} buổi (${tl} Thánh lễ, ${valid.length - tl} Giáo lý)?\nBỏ qua: ${errors.length} dòng lỗi, ${duplicates} buổi đã có.`)) return;
+
+    for (let i = 0; i < valid.length; i += 100) await run(db.from("masses").insert(valid.slice(i, i + 100)));
+    await loadMasses(massId());
+    popup(`Đã thêm ${valid.length} buổi`, "green");
+  } catch (error) {
+    popup("Không nhập được file: " + error.message, "red");
+  } finally {
+    input.value = "";
+    input.disabled = false;
+  }
+});
+
+// ===== Chuyển lớp cuối năm =====
+let promoteTargets = new Map(); // lớp hiện tại -> lớp mới (đang gõ dở, giữ lại khi vẽ lại)
+let lastMove = null;            // trạng thái cũ của lần chuyển gần nhất, để hoàn tác
+
+try { lastMove = JSON.parse(sessionStorage.getItem("lastMove")); } catch { lastMove = null; }
+function keepLastMove() {
+  try { sessionStorage.setItem("lastMove", JSON.stringify(lastMove)); } catch {}
+}
+
+const cleanClass = (text) => text.trim().replace(/\s+/g, " ");
+
+// Các lớp đang có em sinh hoạt, kèm số em
+function classCounts() {
+  const counts = new Map();
+  students.filter((s) => s.active && s.class_name)
+    .forEach((s) => counts.set(s.class_name, (counts.get(s.class_name) || 0) + 1));
+  return [...counts].sort((a, b) => a[0].localeCompare(b[0], "vi"));
+}
+
+function renderPromote() {
+  const counts = classCounts();
+  const old = $("move-from").value;
+  $("move-from").replaceChildren(new Option("-- Chọn lớp cũ --", ""),
+    ...counts.map(([name, n]) => new Option(`${name} (${n} em)`, name)));
+  if (counts.some(([name]) => name === old)) $("move-from").value = old;
+  $("class-options").replaceChildren(...counts.map(([name]) => new Option(name)));
+
+  $("promote-list").replaceChildren(...counts.map(([name, n]) => {
+    const li = el("li", "", "promote-row");
+    const info = el("span", name);
+    info.append(el("small", n + " em"));
+    const input = el("input");
+    input.type = "text";
+    input.setAttribute("list", "class-options");
+    input.placeholder = "Sang lớp... (trống = giữ nguyên)";
+    input.value = promoteTargets.get(name)?.to || "";
+    const stop = el("input");
+    stop.type = "checkbox";
+    stop.checked = promoteTargets.get(name)?.stop || false;
+    const label = el("label");
+    label.append(stop, "Nghỉ");
+    const save = () => promoteTargets.set(name, { to: input.value, stop: stop.checked });
+    input.addEventListener("input", save);
+    stop.addEventListener("change", () => { save(); input.disabled = stop.checked; });
+    input.disabled = stop.checked;
+    li.append(info, input, label);
+    return li;
+  }));
+  $("undo-move").hidden = !lastMove;
+  if (lastMove) $("undo-move").textContent = `Hoàn tác lần chuyển vừa rồi (${lastMove.length} em)`;
+}
+
+// moves = [{ from, to, stop }]. Lấy danh sách em NGAY LÚC NÀY rồi mới đổi,
+// nên chuyển "lớp 2 lên 3" và "lớp 1 lên 2" cùng lúc không bị trộn.
+function planMoves(moves) {
+  return moves.map((m) => ({
+    ...m,
+    ids: students.filter((s) => s.active && s.class_name === m.from).map((s) => s.id),
+  })).filter((m) => m.ids.length);
+}
+
+function describeMoves(plan) {
+  const lines = plan.map((m) => m.stop
+    ? `• ${m.from}: ${m.ids.length} em NGHỈ (ngưng sinh hoạt)`
+    : `• ${m.from} → ${m.to} (${m.ids.length} em)`);
+  // cảnh báo nếu chuyển vào lớp đang có em mà lớp đó không chuyển đi
+  const leaving = new Set(plan.map((m) => m.from));
+  const merging = [...new Set(plan.filter((m) => !m.stop && !leaving.has(m.to)
+    && classCounts().some(([name]) => name === m.to)).map((m) => m.to))];
+  if (merging.length) lines.push("", `Lưu ý: lớp ${merging.join(", ")} đang có em, các em mới sẽ nhập chung vào.`);
+  return lines.join("\n");
+}
+
+async function applyMoves(plan) {
+  const byId = new Map(students.map((s) => [s.id, s]));
+  // ghi lại trạng thái cũ TRƯỚC khi đổi, để hoàn tác được kể cả khi đổi dở chừng
+  lastMove = plan.flatMap((m) => m.ids).map((id) => ({ id, class_name: byId.get(id).class_name, active: byId.get(id).active }));
+  keepLastMove();
+  for (const m of plan) {
+    const change = m.stop ? { active: false } : { class_name: m.to };
+    for (let i = 0; i < m.ids.length; i += 100) { // chia nhỏ để địa chỉ gửi đi không quá dài
+      await run(db.from("students").update(change).in("id", m.ids.slice(i, i + 100)));
+    }
+  }
+  await loadStudents();
+  renderAttendance();
+  popup(`Đã chuyển ${lastMove.length} em. Có nút Hoàn tác nếu cần.`, "green");
+}
+
+$("move-one").addEventListener("click", async () => {
+  const from = $("move-from").value;
+  const to = cleanClass($("move-to").value);
+  if (!from) return popup("Hãy chọn lớp cũ", "orange");
+  if (!to) return popup("Hãy nhập lớp mới", "orange");
+  if (to === from) return popup("Lớp mới trùng lớp cũ", "orange");
+  const plan = planMoves([{ from, to, stop: false }]);
+  if (!plan.length) return popup("Lớp này không có em nào", "orange");
+  if (!confirm(describeMoves(plan) + "\n\nĐồng ý chuyển?")) return;
+  await applyMoves(plan);
+  $("move-to").value = "";
+});
+
+$("move-all").addEventListener("click", async () => {
+  const moves = [];
+  for (const [from, target] of promoteTargets) {
+    const to = cleanClass(target.to || "");
+    if (target.stop) moves.push({ from, to: "", stop: true });
+    else if (to && to !== from) moves.push({ from, to, stop: false });
+  }
+  const plan = planMoves(moves);
+  if (!plan.length) return popup("Chưa có lớp nào cần chuyển", "orange");
+  if (!confirm(describeMoves(plan) + "\n\nĐồng ý chuyển?")) return;
+  await applyMoves(plan);
+  promoteTargets = new Map();
+  renderPromote();
+});
+
+$("undo-move").addEventListener("click", async () => {
+  if (!lastMove || !confirm(`Trả ${lastMove.length} em về lớp cũ?`)) return;
+  // gom các em có cùng (lớp, trạng thái) để đổi một lượt
+  const groups = new Map();
+  lastMove.forEach((r) => {
+    const key = JSON.stringify([r.class_name, r.active]);
+    groups.set(key, [...(groups.get(key) || []), r.id]);
+  });
+  for (const [key, ids] of groups) {
+    const [class_name, active] = JSON.parse(key);
+    for (let i = 0; i < ids.length; i += 100) {
+      await run(db.from("students").update({ class_name, active }).in("id", ids.slice(i, i + 100)));
+    }
+  }
+  lastMove = null;
+  keepLastMove();
+  await loadStudents();
+  renderAttendance();
+  popup("Đã hoàn tác", "green");
+});
+
 // ===== Thống kê theo tháng =====
+// Buổi "đã khép lại" = ngày đã qua. Buổi hôm nay chưa kết thúc nên chưa ai bị tính vắng.
+const isClosed = (m) => m.mass_date < today();
+let statsRun = 0; // đánh số mỗi lần tải để bỏ kết quả cũ khi người dùng đổi lựa chọn
+
 async function loadStats() {
+  const run_ = ++statsRun;
   await loadStudents();
   fillClasses($("stats-class"));
   const month = $("month").value;
-  const inMonth = masses.filter((m) => m.mass_date.startsWith(month));
-  const rows = inMonth.length
-    ? await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", inMonth.map((m) => m.id)))
+  const kind = $("stats-kind").value;
+  const inMonth = masses.filter((m) => m.mass_date.startsWith(month) && (!kind || kindOf(m) === kind));
+  const started = inMonth.filter((m) => m.mass_date <= today()); // buổi sắp tới không tính
+  const rows = started.length
+    ? await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", started.map((m) => m.id)))
     : [];
-  if (month !== $("month").value) return; // đã đổi tháng trong lúc chờ
+  if (run_ !== statsRun) return; // đã đổi lựa chọn trong lúc chờ
 
+  const closed = new Set(started.filter(isClosed).map((m) => m.id));
   const name = $("stats-class").value;
   stats = students
     .filter((s) => s.active && (!name || s.class_name === name))
     .map((s) => {
-      const went = rows.filter((r) => r.student_id === s.id).length;
-      return { s, went, absent: inMonth.length - went };
+      const mine = rows.filter((r) => r.student_id === s.id);
+      const went = mine.length;
+      const wentClosed = mine.filter((r) => closed.has(r.mass_id)).length;
+      return { s, went, absent: closed.size - wentClosed };
     })
     .sort((a, b) => b.absent - a.absent); // vắng nhiều xếp trên
 
-  $("stats-summary").textContent = `${inMonth.length} buổi lễ trong tháng, ${stats.length} em. Vắng nhiều xếp trên.`;
+  const upcoming = inMonth.length - started.length;
+  $("stats-summary").textContent = `${started.length} buổi đã diễn ra trong tháng${upcoming ? ` (${upcoming} buổi sắp tới chưa tính)` : ""}, ${stats.length} em. Vắng nhiều xếp trên.`;
   $("stats-list").replaceChildren(...stats.map(({ s, went, absent }) => {
     const li = el("li");
     const info = el("span", fullName(s));
@@ -669,10 +964,224 @@ async function loadStats() {
     li.append(info, el("b", `Đi ${went}`, "tag present"), el("b", `Vắng ${absent}`, "tag absent"));
     return li;
   }));
+  await loadStreak(run_);
+}
+
+// Em vắng liên tiếp N buổi gần nhất (theo lớp và loại buổi đang chọn)
+async function loadStreak(run_ = statsRun) {
+  const limit = 12; // chỉ xét 12 buổi gần nhất
+  const n = Math.min(10, Math.max(2, Math.round(Number($("streak-n").value)) || 3));
+  const kind = $("stats-kind").value;
+  const name = $("stats-class").value;
+  const recent = masses.filter((m) => isClosed(m) && (!kind || kindOf(m) === kind)).slice(0, limit); // masses đã xếp mới → cũ
+  const box = $("streak-box");
+  if (recent.length < n) { box.hidden = true; return; }
+  const rows = await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", recent.map((m) => m.id)));
+  if (run_ !== statsRun) return;
+
+  const went = new Set(rows.map((r) => r.mass_id + ":" + r.student_id));
+  const list = students
+    .filter((s) => s.active && (!name || s.class_name === name))
+    .map((s) => {
+      let streak = 0;
+      for (const m of recent) {
+        if (went.has(m.id + ":" + s.id)) break;
+        streak++;
+      }
+      return { s, streak };
+    })
+    .filter((x) => x.streak >= n)
+    .sort((a, b) => b.streak - a.streak || byName(a.s, b.s));
+
+  box.hidden = false;
+  $("streak-text").textContent = list.length
+    ? `${list.length} em vắng từ ${n} buổi liên tiếp trở lên (tính ${recent.length} buổi gần nhất đã diễn ra). Em mới thêm vào danh sách có thể bị tính vắng cả những buổi trước khi có tên.`
+    : `Không có em nào vắng ${n} buổi liên tiếp. 🎉`;
+  $("streak-list").replaceChildren(...list.map(({ s, streak }) => {
+    const li = el("li");
+    const info = el("span", fullName(s));
+    info.append(el("small", `${s.code} · ${s.class_name}`));
+    li.append(info, el("b", `Vắng ${streak >= recent.length ? streak + "+" : streak} buổi liền`, "tag absent"));
+    return li;
+  }));
 }
 
 $("month").addEventListener("change", loadStats);
 $("stats-class").addEventListener("change", loadStats);
+$("stats-kind").addEventListener("change", loadStats);
+$("streak-n").addEventListener("change", () => {
+  try { localStorage.setItem("streakN", $("streak-n").value); } catch { /* bỏ qua */ }
+  loadStreak();
+});
+
+// ===== Báo cáo tháng theo mẫu bản thông báo: mỗi tuần 2 cột TL (Thánh lễ) và GL (Giáo lý) =====
+// Tuần = từ thứ Hai đến Chủ nhật, nên buổi lễ ngày thường nằm chung cột với Chủ nhật của tuần đó.
+function weekKey(iso) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+async function buildReport() {
+  const month = $("month").value;
+  if (!month) { popup("Hãy chọn tháng", "orange"); return null; }
+  await loadStudents();
+  const inMonth = masses.filter((m) => m.mass_date.startsWith(month));
+  if (!inMonth.length) { popup("Tháng này chưa có buổi nào", "orange"); return null; }
+
+  const started = inMonth.filter((m) => m.mass_date <= today());
+  const rows = started.length
+    ? await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", started.map((m) => m.id)))
+    : [];
+  const went = new Set(rows.map((r) => r.mass_id + ":" + r.student_id));
+  const everWent = new Set(rows.map((r) => r.student_id));
+
+  const weeks = [...new Set(inMonth.map((m) => weekKey(m.mass_date)))].sort();
+  // Mỗi cột = (tuần, loại) → các buổi thuộc cột đó
+  const columns = weeks.flatMap((w) => ["Lễ", "Học"].map((kind) => ({
+    week: w, kind, list: inMonth.filter((m) => weekKey(m.mass_date) === w && kindOf(m) === kind),
+  })));
+
+  // Ô trống = tuần đó không có buổi loại này, hoặc buổi chưa diễn ra/chưa kết thúc mà em chưa có mặt
+  const mark = (s, col) => {
+    if (!col.list.length) return "";
+    if (col.list.some((m) => went.has(m.id + ":" + s.id))) return "✓";
+    return col.list.some(isClosed) ? "X" : "";
+  };
+
+  const only = $("stats-class").value;
+  const classNames = only ? [only] : [...new Set(students.map((s) => s.class_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+  const sheets = classNames.map((name) => {
+    const people = students.filter((s) => s.class_name === name && (s.active || everWent.has(s.id))).sort(byName);
+    return { name, people, grid: people.map((s) => columns.map((col) => mark(s, col))) };
+  }).filter((sheet) => sheet.people.length);
+  if (!sheets.length) { popup("Không có em nào trong lớp này", "orange"); return null; }
+  return { month, weeks, sheets };
+}
+
+const monthLabel = (month) => month.split("-").reverse().join("/"); // 2026-12 → 12/2026
+
+$("report-excel").addEventListener("click", async () => {
+  if (typeof ExcelJS === "undefined") return popup("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi tải lại trang", "red");
+  const report = await buildReport();
+  if (!report) return;
+
+  const book = new ExcelJS.Workbook();
+  const line = { style: "thin", color: { argb: "FF000000" } };
+  const border = { top: line, left: line, bottom: line, right: line };
+  const middle = { horizontal: "center", vertical: "middle", wrapText: true };
+  const font = (bold, size = 12) => ({ name: "Times New Roman", size, bold });
+  const used = new Set();
+  const lastCol = 2 + report.weeks.length * 2;
+
+  report.sheets.forEach(({ name, people, grid }) => {
+    // Tên sheet: tối đa 31 ký tự, không có \ / ? * [ ] :
+    let sheetName = name.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || "Lop";
+    while (used.has(sheetName.toLowerCase())) sheetName = sheetName.slice(0, 28) + "_" + used.size;
+    used.add(sheetName.toLowerCase());
+
+    const sheet = book.addWorksheet(sheetName, { pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    sheet.getColumn(1).width = 11;
+    sheet.getColumn(2).width = 36;
+    for (let c = 3; c <= lastCol; c++) sheet.getColumn(c).width = 6;
+
+    sheet.mergeCells(1, 1, 1, lastCol);
+    const title = sheet.getCell(1, 1);
+    title.value = `${cardOrg()} - ĐIỂM DANH THÁNG ${monthLabel(report.month)} - LỚP ${name.toUpperCase()}`;
+    title.font = font(true, 13);
+    title.alignment = middle;
+    sheet.getRow(1).height = 26;
+
+    sheet.mergeCells(2, 1, 3, 1);
+    sheet.mergeCells(2, 2, 3, 2);
+    sheet.getCell(2, 1).value = "Mã HS";
+    sheet.getCell(2, 2).value = "Tên Thánh - Họ Và Tên";
+    report.weeks.forEach((_, i) => {
+      const c = 3 + i * 2;
+      sheet.mergeCells(2, c, 2, c + 1);
+      sheet.getCell(2, c).value = `TUẦN ${i + 1}`;
+      sheet.getCell(3, c).value = "TL";
+      sheet.getCell(3, c + 1).value = "GL";
+    });
+    for (let r = 2; r <= 3; r++) for (let c = 1; c <= lastCol; c++) {
+      const cell = sheet.getCell(r, c);
+      cell.font = font(true);
+      cell.alignment = middle;
+      cell.border = border;
+    }
+
+    people.forEach((s, i) => {
+      const r = 4 + i;
+      const row = sheet.getRow(r);
+      row.values = [s.code, fullName(s), ...grid[i]];
+      row.height = 22;
+      for (let c = 1; c <= lastCol; c++) {
+        const cell = row.getCell(c);
+        cell.border = border;
+        cell.font = font(c === 1 || grid[i][c - 3] === "✓" || grid[i][c - 3] === "X");
+        cell.alignment = c === 2 ? { vertical: "middle", horizontal: "left", indent: 1 } : middle;
+      }
+    });
+    sheet.views = [{ state: "frozen", ySplit: 3 }];
+  });
+
+  const buffer = await book.xlsx.writeBuffer();
+  const slug = $("stats-class").value ? plain($("stats-class").value).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "tat-ca-lop";
+  const link = el("a");
+  link.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  link.download = `diem-danh-${report.month}-${slug}.xlsx`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+// In báo cáo: mỗi lớp một trang A4, có ô ký tên
+$("report-print").addEventListener("click", async () => {
+  const report = await buildReport();
+  if (!report) return;
+  const pages = report.sheets.map(({ name, people, grid }) => {
+    const page = el("section", "", "report-page");
+    page.append(el("div", cardOrg(), "report-org"), el("h2", `ĐIỂM DANH THÁNG ${monthLabel(report.month)} - LỚP ${name.toUpperCase()}`));
+
+    const table = el("table", "", "report-table");
+    const head1 = el("tr"), head2 = el("tr");
+    const top = (text, extra) => { const th = el("th", text); Object.assign(th, extra); return th; };
+    head1.append(top("Mã HS", { rowSpan: 2 }), top("Tên Thánh - Họ Và Tên", { rowSpan: 2 }));
+    report.weeks.forEach((_, i) => {
+      head1.append(top(`TUẦN ${i + 1}`, { colSpan: 2 }));
+      head2.append(el("th", "TL"), el("th", "GL"));
+    });
+    table.append(el("thead"));
+    table.tHead.append(head1, head2);
+
+    const body = el("tbody");
+    people.forEach((s, i) => {
+      const tr = el("tr");
+      tr.append(el("td", s.code, "c"), el("td", fullName(s), "n"));
+      grid[i].forEach((mark) => tr.append(el("td", mark, "c m" + mark)));
+      body.append(tr);
+    });
+    // Dòng tổng: số em có mặt ở mỗi cột
+    const total = el("tr", "", "total");
+    total.append(top("Có mặt", { colSpan: 2 }));
+    report.weeks.flatMap((_, i) => [2 * i, 2 * i + 1]).forEach((c) => {
+      const cells = grid.map((row) => row[c]);
+      total.append(el("td", cells.some((v) => v) ? String(cells.filter((v) => v === "✓").length) : "", "c"));
+    });
+    body.append(total);
+    table.append(body);
+
+    const sign = el("div", "", "report-sign");
+    sign.append(el("span", "Giáo lý viên phụ trách\n(ký, ghi rõ họ tên)"), el("span", "Ban điều hành\n(ký, ghi rõ họ tên)"));
+    page.append(table, el("p", "Ghi chú: ✓ có mặt · X vắng · ô trống: chưa diễn ra hoặc không có buổi.", "report-note"), sign);
+    return page;
+  });
+
+  $("report-area").replaceChildren(...pages);
+  document.body.classList.add("printing-report");
+  const done = () => { document.body.classList.remove("printing-report"); $("report-area").replaceChildren(); };
+  window.addEventListener("afterprint", done, { once: true });
+  setTimeout(() => window.print(), 200);
+});
 
 $("export-stats").addEventListener("click", () => {
   downloadCsv(`thong-ke-${$("month").value}.csv`, [
@@ -683,14 +1192,15 @@ $("export-stats").addEventListener("click", () => {
 
 $("backup").addEventListener("click", async () => {
   await loadStudents();
-  const rows = await fetchAll(() => db.from("attendance").select("mass_id, student_id, scanned_at"));
+  const rows = await fetchAll(() => db.from("attendance").select("mass_id, student_id, scanned_at, scanned_by, note"));
   const byStudent = new Map(students.map((s) => [s.id, s]));
   const byMass = new Map(masses.map((m) => [m.id, m]));
   downloadCsv(`sao-luu-diem-danh-${today()}.csv`, [
-    ["Ngày lễ", "Buổi", "Mã", "Họ và tên", "Giờ quét"],
+    ["Ngày lễ", "Buổi", "Loại", "Mã", "Họ và tên", "Giờ quét", "Người quét", "Ghi chú"],
     ...rows.map((r) => {
       const s = byStudent.get(r.student_id), m = byMass.get(r.mass_id);
-      return [m ? showDate(m.mass_date) : "", m?.title, s?.code, s ? fullName(s) : "", new Date(r.scanned_at).toLocaleString("vi-VN")];
+      return [m ? showDate(m.mass_date) : "", m?.title, m ? KIND_TAG[kindOf(m)] : "", s?.code, s ? fullName(s) : "",
+        new Date(r.scanned_at).toLocaleString("vi-VN"), r.scanned_by, r.note];
     }),
   ]);
 });
@@ -750,6 +1260,8 @@ document.querySelectorAll("[data-tab]").forEach((button) => {
 
 // ===== 7. Khởi động =====
 $("mass-date").value = today();
+try { $("scanner-name").value = localStorage.getItem(NAME_KEY) || ""; } catch { /* bỏ qua */ }
+try { $("streak-n").value = localStorage.getItem("streakN") || 3; } catch { /* bỏ qua */ }
 $("month").value = today().slice(0, 7);
 $("birth").max = today(); // không cho chọn ngày sinh trong tương lai
 if (!SUPABASE_URL.startsWith("https://")) {
