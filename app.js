@@ -1545,7 +1545,7 @@ function updateGradeRow(row) {
   const stat = gradeStat(row.cur);
   row.avgTd.textContent = fmtAvg(stat);
   row.avgTd.classList.toggle("temp", stat.n > 0 && stat.n < GRADE_COLS);
-  row.missTd.textContent = String(GRADE_COLS - stat.n);
+  row.missTd.textContent = `${stat.n}/${GRADE_COLS}`;
   row.stTd.textContent = gradeStatus(stat.n);
   row.stTd.className = "st " + (stat.n === GRADE_COLS ? "full" : stat.n ? "part" : "none");
   row.tr.dataset.state = stat.n === GRADE_COLS ? "complete" : "incomplete";
@@ -1560,7 +1560,7 @@ function renderGrade() {
   const th = (text, cls, attrs = {}) => { const n = el("th", text, cls); Object.assign(n, attrs); return n; };
   head1.append(th("STT", "g-stt", { rowSpan: 2 }), th("SBD (Mã HS)", "g-sbd", { rowSpan: 2 }), th("Tên thánh – Họ và tên", "g-name", { rowSpan: 2 }),
     th("BÀI HỌC", "grp-a", { colSpan: 30 }), th("KIỂM TRA THƯỜNG XUYÊN", "grp-b", { colSpan: 4 }), th("ĐỊNH KỲ", "grp-c", { colSpan: 2 }),
-    th("Điểm TB", "grp-d", { rowSpan: 2 }), th("Thiếu", "grp-d", { rowSpan: 2 }), th("Trạng thái", "grp-d", { rowSpan: 2 }));
+    th("Điểm TB", "grp-d", { rowSpan: 2 }), th("Đã có điểm", "grp-d", { rowSpan: 2 }), th("Trạng thái", "grp-d", { rowSpan: 2 }));
   for (let c = 1; c <= GRADE_COLS; c++) head2.append(th(gradeLabel(c).replace("Bài ", ""), c <= 30 ? "grp-a" : c <= 34 ? "grp-b" : "grp-c"));
   head2.firstChild.title = "Bài 1";
   const thead = el("thead");
@@ -1832,7 +1832,7 @@ function showGsState() {
   const row = gRows[gsAt];
   if (!row) return;
   const stat = gradeStat(row.cur);
-  $("gs-avg").textContent = stat.n ? `Điểm TB ${stat.n < GRADE_COLS ? "(tạm tính)" : ""}: ${fmtAvg(stat)} · thiếu ${GRADE_COLS - stat.n} ô` : "Chưa có điểm";
+  $("gs-avg").textContent = stat.n ? `Điểm TB ${stat.n < GRADE_COLS ? "(tạm tính)" : ""}: ${fmtAvg(stat)} · đã có ${stat.n}/${GRADE_COLS} ô điểm` : "Chưa có điểm";
   $("gs-save").textContent = $("grade-save").textContent;
   $("gs-save").className = $("grade-save").className;
 }
@@ -1936,7 +1936,7 @@ function writeGradeSheet(book, sheet, rows, status, blank, used) {
 
   ws.getColumn(1).width = 6; ws.getColumn(2).width = 11; ws.getColumn(3).width = 32;
   for (let c = first; c <= last; c++) ws.getColumn(c).width = 6.5;
-  ws.getColumn(avgCol).width = 10; ws.getColumn(missCol).width = 8; ws.getColumn(stCol).width = 17;
+  ws.getColumn(avgCol).width = 10; ws.getColumn(missCol).width = 11; ws.getColumn(stCol).width = 17;
 
   const title = (r, text, size, bold = true) => {
     ws.mergeCells(r, 1, r, total);
@@ -1962,7 +1962,7 @@ function writeGradeSheet(book, sheet, rows, status, blank, used) {
   label(6, first + 30, 6, first + 33, "KIỂM TRA THƯỜNG XUYÊN", "FFDDF3E4");
   label(6, first + 34, 6, last, "ĐỊNH KỲ", "FFFCE9CC");
   for (let c = 1; c <= GRADE_COLS; c++) label(7, first + c - 1, 7, first + c - 1, gradeLabel(c), c <= 30 ? "FFDCEBFA" : c <= 34 ? "FFDDF3E4" : "FFFCE9CC");
-  label(6, avgCol, 7, avgCol, "Điểm trung bình", "FFE5E7EB"); label(6, missCol, 7, missCol, "Số cột thiếu", "FFE5E7EB"); label(6, stCol, 7, stCol, "Trạng thái", "FFE5E7EB");
+  label(6, avgCol, 7, avgCol, "Điểm trung bình", "FFE5E7EB"); label(6, missCol, 7, missCol, "Đã có điểm", "FFE5E7EB"); label(6, stCol, 7, stCol, "Trạng thái", "FFE5E7EB");
   ws.getRow(7).height = 30;
 
   const shown = rows.filter((r) => !status || (status === "complete") === (r.server.size === GRADE_COLS));
@@ -1979,7 +1979,7 @@ function writeGradeSheet(book, sheet, rows, status, blank, used) {
     }
     const n = blank ? 0 : stat.n;
     ws.getCell(r, avgCol).value = { formula: `IF(COUNT(${range})=0,"",AVERAGE(${range}))`, result: n ? (blank ? "" : stat.cents / n / 100) : "" };
-    ws.getCell(r, missCol).value = { formula: `${GRADE_COLS}-COUNT(${range})`, result: GRADE_COLS - n };
+    ws.getCell(r, missCol).value = { formula: `COUNT(${range})&"/${GRADE_COLS}"`, result: `${n}/${GRADE_COLS}` };
     ws.getCell(r, stCol).value = { formula: `IF(COUNT(${range})=0,"Chưa có điểm",IF(COUNT(${range})=${GRADE_COLS},"Đã đủ điểm","Chưa hoàn thành"))`, result: gradeStatus(n) };
     for (let c = 1; c <= total; c++) {
       const cell = ws.getCell(r, c);
