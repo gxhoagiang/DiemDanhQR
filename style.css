@@ -164,3 +164,38 @@ h2.gap { margin-top: 18px; }
   body.printing-report > #print-area { display: none !important; }
   body.printing-report > #report-area { display: block !important; }
 }
+
+/* ===== Bảng điểm giáo lý ===== */
+.grade-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0; }
+.save-state { display: inline-block; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #e6f4ec; color: var(--green); }
+.save-state.busy { background: #fff3e0; color: var(--orange); }
+.save-state.bad { background: #fcefef; color: var(--red); }
+#grade-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 8px; background: white; }
+table.grid { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+table.grid th, table.grid td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; text-align: center; white-space: nowrap; background: white; }
+table.grid thead th { position: sticky; top: 0; z-index: 3; background: #e5e7eb; padding: 6px 4px; }
+table.grid thead tr:nth-child(2) th { top: 30px; }
+table.grid th.grp-a { background: #dceafa; } table.grid th.grp-b { background: #ddf3e4; } table.grid th.grp-c { background: #fce9cc; }
+table.grid .g-stt { position: sticky; left: 0; z-index: 2; min-width: 36px; }
+table.grid .g-sbd { position: sticky; left: 36px; z-index: 2; min-width: 60px; }
+table.grid .g-name { position: sticky; left: 96px; z-index: 2; min-width: 190px; text-align: left; padding: 4px 8px; }
+table.grid thead .g-stt, table.grid thead .g-sbd, table.grid thead .g-name { z-index: 4; }
+table.grid .g-name small { display: block; color: var(--muted); font-size: 11px; }
+table.grid input.g { width: 46px; margin: 0; padding: 7px 2px; border: 0; border-radius: 0; text-align: center; background: transparent; }
+table.grid input.sbd-input { width: 58px; margin: 0; padding: 6px 2px; text-align: center; }
+table.grid input.g:focus { background: #fffbe6; outline: 2px solid var(--main); outline-offset: -2px; }
+table.grid input.g.bad { background: #fcdcdc; }
+table.grid input.g.failed { background: #fff0cf; outline: 2px dashed var(--orange); outline-offset: -2px; }
+table.grid input.g.conflict { background: #f9d6f0; }
+table.grid input.g:disabled { color: var(--text); background: #f6f7fa; }
+table.grid .g-avg { min-width: 56px; font-weight: 700; padding: 0 6px; }
+table.grid .g-avg.temp { color: var(--orange); font-style: italic; }
+table.grid .g-miss { min-width: 44px; padding: 0 6px; }
+table.grid td.st { padding: 0 8px; font-weight: 600; } table.grid td.st.full { color: var(--green); } table.grid td.st.part { color: var(--orange); } table.grid td.st.none { color: var(--muted); }
+#grade-history-list { padding-left: 18px; max-height: 60vh; overflow: auto; }
+#grade-history-list small { display: block; color: var(--muted); }
+@media (max-width: 600px) {
+  table.grid .g-stt, table.grid .g-sbd { position: static; }
+  table.grid .g-name { left: 0; min-width: 130px; }
+  table.grid input.g { width: 44px; padding: 10px 2px; }
+}

@@ -157,6 +157,8 @@ Cái mới:
 | 4 | `nang_cap_2.sql` | v8: loại buổi TL/GL, người quét, ghi chú |
 | 5 | `nang_cap_3.sql` | v9: ngày vào/nghỉ, kết thúc buổi, nhật ký |
 | - | `hoan_tac_nang_cap_3.sql` | Chỉ khi cần quay lại trước v9 |
+| 6 | `nang_cap_4.sql` | v10: bảng điểm giáo lý, xóa học sinh (Admin) |
+| - | `hoan_tac_nang_cap_4.sql` | Chỉ khi cần bỏ phần điểm (XÓA HẾT điểm đã nhập) |
 
 ### Đưa v9 lên (theo thứ tự)
 1. **Sao lưu trước:** vào web bản v8, tab Thống kê, bấm "Sao lưu toàn bộ lượt điểm danh (CSV)" và "Xuất Excel danh sách học sinh". Cất 2 file ở máy, không đưa vào thư mục dự án.
@@ -179,3 +181,30 @@ Cái mới:
 ### Quay lại bản cũ nếu có sự cố
 1. Web: trong thư mục dự án chạy `git log --oneline` tìm dòng commit v8, rồi `git revert <mã commit v9>` và `git push`.
 2. Database: chạy `hoan_tac_nang_cap_3.sql` (bỏ nhật ký, ngày vào/nghỉ, trạng thái kết thúc; dữ liệu học sinh, buổi, điểm danh vẫn còn).
+
+
+## Nâng cấp v10 (quản lý điểm giáo lý, Admin xóa học sinh)
+
+### Đưa lên
+1. Supabase > SQL Editor: chạy `nang_cap_4.sql` (chạy lại không hỏng). Phải chạy TRƯỚC khi đưa web v10 lên.
+2. Giải nén zip đè vào thư mục dự án (zip không có `config.js` và favicon), `git add .`, `git commit`, `git push`, rồi Ctrl+F5.
+
+### Cách dùng tab "Điểm"
+- **Admin** bấm "+ Tạo bảng điểm mới": chọn năm học (dạng `2026-2027`) và lớp. Mỗi (năm học, lớp) là một bảng, tự đưa các em đang sinh hoạt của lớp vào.
+- "Đánh SBD" đánh số 001, 002… theo thứ tự tên; có thể sửa tay từng SBD (không được trùng). SBD khác mã học sinh HS0001.
+- 36 cột điểm: Bài 1–30, KTTX 1–4, GK, CK. Điểm 0–10, dấu phẩy hay chấm đều được, tối đa 2 số lẻ. **Ô trống khác điểm 0**: ô trống không được tính vào trung bình.
+- Điểm TB = trung bình cộng các ô đã nhập (không hệ số). Khi chưa đủ 36 ô là "tạm tính" và trạng thái "Chưa hoàn thành".
+- Tự lưu mỗi khi nhập xong một ô (rời ô hoặc Enter). Trạng thái ở trên: Đang lưu / Đã lưu / Lưu thất bại (bấm "Thử lưu lại"). Nếu người khác vừa sửa cùng ô, web không ghi đè mà báo để tải lại.
+- Enter/mũi tên di chuyển giữa các ô; dán được vùng từ Excel (kiểm tra hết rồi mới ghi, ô trống trong vùng dán không xóa điểm).
+- Xuất Excel: một lớp hoặc toàn bộ năm học (mỗi lớp một sheet), có công thức trung bình, in A4 ngang lặp tiêu đề. "Tải file mẫu" rồi điền và "Nhập từ Excel" (khớp theo cột Mã HS, có hỏi xác nhận, sai một ô là không nhập gì).
+- Admin "Khóa bảng điểm": khóa rồi không ai sửa được, kể cả Admin; mở khóa phải ghi lý do. "Lịch sử sửa" cho Admin xem ai đổi gì, khi nào.
+- Quyền: Admin và tài khoản "Được sửa" nhập điểm; "Chỉ xem" không thấy tab Điểm. Quyền được chặn ở database, không chỉ ở giao diện. Chưa chia quyền theo từng lớp (đang dùng chung một tài khoản giáo xứ).
+
+### Xóa học sinh (Admin)
+Mở học sinh > "Xóa học sinh", gõ đúng mã để xác nhận. Xóa luôn các lượt điểm danh của em. Em đã có điểm giáo lý thì không xóa được (hãy dùng "Ngưng sinh hoạt"). Không hoàn tác: hãy bấm "Sao lưu đầy đủ" trước.
+
+### Quay lại
+Web: `git revert` commit v10. Database: `hoan_tac_nang_cap_4.sql` (xóa hết bảng điểm đã nhập; học sinh, buổi, điểm danh còn nguyên). Nên xuất Excel tất cả bảng điểm trước.
+
+### Chưa kiểm chứng
+Đã thử trên database PostgreSQL giả lập quyền và trình duyệt với Supabase giả; chưa thử trên Supabase thật, Excel thật, điện thoại thật, 500 học sinh thật. Hãy thử với một lớp nhỏ trước.

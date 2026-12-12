@@ -1403,6 +1403,664 @@ $("restore-file").addEventListener("change", async (e) => {
   }
 });
 
+// ===== Xóa học sinh (Admin) =====
+$("detail-delete").addEventListener("click", async () => {
+  const s = current;
+  if (!s) return;
+  const { count } = await db.from("attendance").select("*", { count: "exact", head: true }).eq("student_id", s.id);
+  const typed = prompt(
+    `XÓA HẲN ${fullName(s)} (${s.code})?\nSẽ xóa luôn ${count ?? "?"} lượt điểm danh của em. Không hoàn tác được.\n` +
+    `Nếu em chỉ nghỉ sinh hoạt thì hãy bấm "Ngưng sinh hoạt" thay vì xóa.\nGõ đúng mã ${s.code} để xác nhận:`);
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== s.code) return popup("Mã không khớp, chưa xóa gì cả", "orange");
+  const result = await run(db.rpc("delete_student", { p_id: s.id }));
+  $("detail").close();
+  await loadStudents();
+  renderAttendance();
+  popup(`Đã xóa ${result.code} (cùng ${result.attendance_deleted} lượt điểm danh)`, "green");
+});
+
+// ===== Quản lý điểm giáo lý =====
+// Bảng điểm = (năm học, lớp). 36 cột điểm: 1-30 Bài, 31-34 KTTX, 35 GK, 36 CK.
+// Ô chưa nhập = không có dòng trong database (khác điểm 0). Điểm trung bình = trung bình cộng các ô đã nhập.
+const GRADE_COLS = 36;
+const GRADE_ORG = ["GIÁO XỨ HÒA GIANG", "XỨ ĐOÀN PHÊ-RÔ ĐOÀN CÔNG QUÝ"];
+const gradeLabel = (c) => (c <= 30 ? `Bài ${c}` : c <= 34 ? `KTTX ${c - 30}` : c === 35 ? "GK" : "CK");
+const gradeYearDefault = () => schoolYear().replaceAll(" ", "");
+const fmtScore = (v) => String(Number(v));
+
+let gSheets = [];       // các bảng điểm
+let gSheet = null;      // bảng đang mở
+let gRows = [];         // các dòng đang hiện: { rec, s, sbd, server: Map, cur: Map, inputs: [], tr, ... }
+let gPending = 0;       // số lần lưu đang chạy
+const gFailed = new Map(); // ô lưu thất bại, chờ thử lại
+const gBad = new Set();    // ô đang nhập sai, chưa lưu
+let gConflict = false;     // có ô bị người khác sửa trước
+const gChains = new Map(); // mỗi ô lưu tuần tự để không bị lộn thứ tự
+
+const gradeDec = () => Number($("grade-dec").value) || 2;
+const gradeLocked = () => Boolean(gSheet?.locked_at);
+
+// Trung bình cộng các ô đã nhập (ô trống bỏ qua, điểm 0 vẫn tính). Làm tròn chỉ khi hiển thị.
+function gradeStat(cur) {
+  const n = cur.size;
+  let cents = 0;
+  cur.forEach((v) => { cents += Math.round(v * 100); });
+  return { n, cents };
+}
+function fmtAvg({ n, cents }, dec = gradeDec()) {
+  if (!n) return "";
+  const step = dec === 1 ? 10 : 1;
+  return ((Math.round(cents / n / step) * step) / 100).toFixed(dec);
+}
+function gradeStatus(n) {
+  if (n === 0) return "Chưa có điểm";
+  return n < GRADE_COLS ? "Chưa hoàn thành" : "Đã đủ điểm";
+}
+
+function parseScore(text) {
+  const t = String(text).trim().replace(",", ".");
+  if (t === "") return { value: null };
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(t)) return { error: "Điểm chỉ gồm số từ 0 đến 10, tối đa 2 chữ số lẻ" };
+  const v = Number(t);
+  if (v > 10) return { error: "Điểm không được lớn hơn 10" };
+  return { value: v };
+}
+
+async function loadGradeSheets(pick) {
+  gSheets = await fetchAll(() => db.from("grade_sheets").select("*").order("school_year", { ascending: false }).order("class_name"), true);
+  const select = $("grade-sheet");
+  const before = Number(select.value);
+  select.replaceChildren(...gSheets.map((s) => {
+    const o = el("option", `${s.school_year} · ${s.class_name}${s.locked_at ? " (đã khóa)" : ""}`);
+    o.value = s.id;
+    return o;
+  }));
+  if (!gSheets.length) select.append(new Option("Chưa có bảng điểm nào", ""));
+  const want = pick ?? before;
+  if (gSheets.some((s) => s.id === want)) select.value = want;
+  await loadGrade();
+}
+
+async function fetchGradeRows(sheet) {
+  const recs = await fetchAll(() => db.from("grade_records").select("id, student_id, sbd").eq("sheet_id", sheet.id).order("id"), true);
+  const scores = [];
+  for (let i = 0; i < recs.length; i += 150) {
+    const ids = recs.slice(i, i + 150).map((r) => r.id);
+    scores.push(...await fetchAll(() => db.from("grade_scores").select("record_id, col, value").in("record_id", ids).order("record_id").order("col"), true));
+  }
+  const byStudent = new Map(students.map((s) => [s.id, s]));
+  const map = new Map(recs.map((r) => [r.id, { rec: r, s: byStudent.get(r.student_id), sbd: r.sbd, server: new Map(), cur: new Map(), inputs: [] }]));
+  scores.forEach((x) => {
+    const row = map.get(x.record_id);
+    if (row) { row.server.set(x.col, Number(x.value)); row.cur.set(x.col, Number(x.value)); }
+  });
+  return [...map.values()].filter((r) => r.s);
+}
+
+function sortGradeRows(rows, how) {
+  const bySbd = (a, b) => (!a.sbd && !b.sbd ? 0 : !a.sbd ? 1 : !b.sbd ? -1 : a.sbd.localeCompare(b.sbd, "vi", { numeric: true }));
+  return rows.sort(how === "name" ? (a, b) => byName(a.s, b.s) : (a, b) => bySbd(a, b) || byName(a.s, b.s));
+}
+
+async function loadGrade() {
+  gFailed.clear(); gBad.clear(); gConflict = false;
+  gSheet = gSheets.find((s) => s.id === Number($("grade-sheet").value)) || null;
+  $("grade-table").replaceChildren();
+  if (!gSheet) { gRows = []; showGradeInfo(); showSave(); return; }
+  const mine = gSheet;
+  const rows = await fetchGradeRows(mine);
+  if (gSheet !== mine) return; // đã đổi sang bảng khác trong lúc chờ
+  gRows = sortGradeRows(rows, $("grade-sort").value);
+  renderGrade();
+}
+
+function showGradeInfo() {
+  const locked = gradeLocked();
+  $("grade-lock").textContent = locked ? "Mở khóa bảng điểm" : "Khóa bảng điểm";
+  ["grade-number", "grade-sync"].forEach((id) => { $(id).disabled = locked; });
+  $("grade-history").disabled = !gSheet;
+  ["grade-export", "grade-export-all", "grade-template", "grade-lock"].forEach((id) => { $(id).disabled = !gSheet; });
+  if (!gSheet) { $("grade-info").textContent = "Chọn hoặc tạo một bảng điểm."; return; }
+  const full = gRows.filter((r) => r.cur.size === GRADE_COLS).length;
+  $("grade-info").textContent = `Năm học ${gSheet.school_year} · Lớp ${gSheet.class_name} · ${gRows.length} em · ` +
+    `${full} em đủ điểm, ${gRows.length - full} em chưa hoàn thành` +
+    (locked ? ` · ĐÃ KHÓA ${new Date(gSheet.locked_at).toLocaleDateString("vi-VN")}` : "");
+}
+
+function showSave() {
+  const box = $("grade-save");
+  const bad = gBad.size;
+  let text = "Đã lưu ✓", state = "ok";
+  if (gConflict) { text = "Có ô vừa được người khác sửa. Hãy tải lại bảng điểm."; state = "bad"; }
+  else if (gFailed.size) { text = `Lưu thất bại ${gFailed.size} ô. Điểm vẫn còn trên màn hình, bấm "Thử lưu lại".`; state = "bad"; }
+  else if (gPending) { text = "Đang lưu…"; state = "busy"; }
+  else if (bad) { text = `${bad} ô nhập sai, chưa được lưu`; state = "bad"; }
+  box.textContent = text;
+  box.className = "save-state " + state;
+  $("grade-retry").hidden = !gFailed.size;
+  $("grade-reload").hidden = !gConflict;
+}
+
+function updateGradeRow(row) {
+  const stat = gradeStat(row.cur);
+  row.avgTd.textContent = fmtAvg(stat);
+  row.avgTd.classList.toggle("temp", stat.n > 0 && stat.n < GRADE_COLS);
+  row.missTd.textContent = String(GRADE_COLS - stat.n);
+  row.stTd.textContent = gradeStatus(stat.n);
+  row.stTd.className = "st " + (stat.n === GRADE_COLS ? "full" : stat.n ? "part" : "none");
+  row.tr.dataset.state = stat.n === GRADE_COLS ? "complete" : "incomplete";
+}
+
+function renderGrade() {
+  const table = $("grade-table");
+  const admin = role === "admin";
+  const locked = gradeLocked();
+
+  const head1 = el("tr"), head2 = el("tr");
+  const th = (text, cls, attrs = {}) => { const n = el("th", text, cls); Object.assign(n, attrs); return n; };
+  head1.append(th("STT", "g-stt", { rowSpan: 2 }), th("SBD", "g-sbd", { rowSpan: 2 }), th("Tên thánh – Họ và tên", "g-name", { rowSpan: 2 }),
+    th("BÀI HỌC", "grp-a", { colSpan: 30 }), th("KIỂM TRA THƯỜNG XUYÊN", "grp-b", { colSpan: 4 }), th("ĐỊNH KỲ", "grp-c", { colSpan: 2 }),
+    th("Điểm TB", "grp-d", { rowSpan: 2 }), th("Thiếu", "grp-d", { rowSpan: 2 }), th("Trạng thái", "grp-d", { rowSpan: 2 }));
+  for (let c = 1; c <= GRADE_COLS; c++) head2.append(th(gradeLabel(c).replace("Bài ", ""), c <= 30 ? "grp-a" : c <= 34 ? "grp-b" : "grp-c"));
+  head2.firstChild.title = "Bài 1";
+  const thead = el("thead");
+  thead.append(head1, head2);
+
+  const body = el("tbody");
+  gRows.forEach((row, r) => {
+    const tr = el("tr");
+    row.tr = tr;
+    row.inputs = [];
+    tr.append(el("td", String(r + 1), "g-stt"));
+
+    const sbdTd = el("td", "", "g-sbd");
+    if (admin && !locked) {
+      const input = el("input", "", "sbd-input");
+      input.value = row.sbd;
+      input.maxLength = 12;
+      input.setAttribute("aria-label", "SBD của " + fullName(row.s));
+      input.addEventListener("change", () => saveSbd(row, input));
+      sbdTd.append(input);
+    } else sbdTd.textContent = row.sbd;
+    tr.append(sbdTd);
+
+    const nameTd = el("td", "", "g-name");
+    nameTd.append(el("span", fullName(row.s)), el("small", row.s.code));
+    tr.append(nameTd);
+
+    for (let c = 1; c <= GRADE_COLS; c++) {
+      const td = el("td", "", "g-cell");
+      const input = el("input", "", "g");
+      input.inputMode = "decimal";
+      input.autocomplete = "off";
+      input.dataset.r = r;
+      input.dataset.c = c;
+      input.setAttribute("aria-label", `${gradeLabel(c)} của ${fullName(row.s)}`);
+      if (row.cur.has(c)) input.value = fmtScore(row.cur.get(c));
+      if (locked) input.disabled = true;
+      row.inputs[c] = input;
+      td.append(input);
+      tr.append(td);
+    }
+    row.avgTd = el("td", "", "g-avg");
+    row.missTd = el("td", "", "g-miss");
+    row.stTd = el("td");
+    tr.append(row.avgTd, row.missTd, row.stTd);
+    updateGradeRow(row);
+    body.append(tr);
+  });
+  table.replaceChildren(thead, body);
+  applyGradeFilter();
+  showGradeInfo();
+  showSave();
+}
+
+function applyGradeFilter() {
+  const key = plain($("grade-search").value.trim());
+  const show = $("grade-show").value;
+  gRows.forEach((row) => {
+    const okText = !key || plain(`${row.sbd} ${row.s.code} ${fullName(row.s)}`).includes(key);
+    const okState = !show || row.tr.dataset.state === show;
+    row.tr.hidden = !(okText && okState);
+  });
+}
+
+// ---- Lưu tự động từng ô: chỉ gửi khi người dùng nhập xong ô (rời ô hoặc Enter), không gửi sau mỗi phím ----
+const gKey = (row, c) => row.rec.id + ":" + c;
+
+function saveGradeCell(row, c, value) {
+  const key = gKey(row, c);
+  gPending++;
+  showSave();
+  const run_ = (gChains.get(key) || Promise.resolve()).then(() => doSaveGrade(row, c, value, key)).catch(() => {}).finally(() => { gPending--; showSave(); });
+  gChains.set(key, run_);
+  return run_;
+}
+
+async function doSaveGrade(row, c, value, key) {
+  const input = row.inputs[c];
+  const old = row.server.get(c);
+  let query;
+  const t = () => db.from("grade_scores");
+  if (value === null && old === undefined) { gFailed.delete(key); return; }
+  if (value === null) query = t().delete().eq("record_id", row.rec.id).eq("col", c).eq("value", old).select();
+  else if (old === undefined) query = t().insert({ record_id: row.rec.id, col: c, value }).select();
+  else if (value === old) { gFailed.delete(key); return; }
+  else query = t().update({ value }).eq("record_id", row.rec.id).eq("col", c).eq("value", old).select();
+
+  let result;
+  try { result = await query; } catch (e) { result = { error: { message: String(e) } }; }
+  const { data, error } = result;
+  if ((error && error.code === "23505") || (!error && !data?.length)) {
+    // người khác đã đổi ô này trước: không ghi đè
+    gConflict = true;
+    gFailed.delete(key);
+    input.classList.add("conflict");
+    popup("Ô này vừa được người khác thay đổi. Điểm của bạn chưa được lưu, hãy tải lại bảng điểm.", "orange");
+    return;
+  }
+  if (error) {
+    gFailed.set(key, { row, c, value });
+    input.classList.add("failed");
+    popup(/khóa/.test(error.message) ? error.message : "Chưa lưu được: " + error.message, "red");
+    return;
+  }
+  if (value === null) row.server.delete(c); else row.server.set(c, value);
+  gFailed.delete(key);
+  input.classList.remove("failed", "conflict");
+}
+
+function commitGradeCell(input) {
+  const row = gRows[Number(input.dataset.r)];
+  const c = Number(input.dataset.c);
+  const key = gKey(row, c);
+  const parsed = parseScore(input.value);
+  if (parsed.error) {
+    input.classList.add("bad");
+    input.title = parsed.error;
+    gBad.add(key);
+    popup(parsed.error, "orange");
+    showSave();
+    return;
+  }
+  input.classList.remove("bad");
+  input.title = "";
+  gBad.delete(key);
+  input.value = parsed.value === null ? "" : fmtScore(parsed.value);
+  if (parsed.value === null) row.cur.delete(c); else row.cur.set(c, parsed.value);
+  updateGradeRow(row);
+  showGradeInfo();
+  saveGradeCell(row, c, parsed.value);
+}
+
+async function saveSbd(row, input) {
+  const sbd = input.value.trim();
+  if (sbd === row.sbd) return;
+  const { data, error } = await db.from("grade_records").update({ sbd }).eq("id", row.rec.id).select();
+  if (error || !data?.length) {
+    input.value = row.sbd;
+    popup(error?.code === "23505" ? "SBD này đã có em khác dùng trong bảng điểm" : "Chưa lưu được SBD: " + (error?.message ?? "không có quyền"), "red");
+    return;
+  }
+  row.sbd = sbd;
+  popup("Đã lưu SBD", "green");
+}
+
+const visibleGradeRows = () => gRows.map((row, r) => [row, r]).filter(([row]) => !row.tr.hidden).map(([, r]) => r);
+
+function moveGradeFocus(input, step) {
+  const rows = visibleGradeRows();
+  const at = rows.indexOf(Number(input.dataset.r));
+  const next = rows[at + step];
+  if (next === undefined) return;
+  const target = gRows[next].inputs[Number(input.dataset.c)];
+  if (target) { target.focus(); target.select(); }
+}
+
+const gridEl = $("grade-table");
+gridEl.addEventListener("change", (e) => { if (e.target.matches("input.g")) commitGradeCell(e.target); });
+gridEl.addEventListener("focusin", (e) => { if (e.target.matches("input.g")) e.target.select(); });
+gridEl.addEventListener("keydown", (e) => {
+  const input = e.target;
+  if (!input.matches("input.g")) return;
+  if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); moveGradeFocus(input, 1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); moveGradeFocus(input, -1); }
+  else if (e.key === "ArrowRight" && input.selectionStart === input.value.length) {
+    e.preventDefault(); const n = gRows[Number(input.dataset.r)].inputs[Number(input.dataset.c) + 1]; if (n) { n.focus(); n.select(); }
+  } else if (e.key === "ArrowLeft" && input.selectionEnd === 0) {
+    e.preventDefault(); const n = gRows[Number(input.dataset.r)].inputs[Number(input.dataset.c) - 1]; if (n) { n.focus(); n.select(); }
+  } else if (e.key === "Escape") {
+    const row = gRows[Number(input.dataset.r)];
+    input.value = row.cur.has(Number(input.dataset.c)) ? fmtScore(row.cur.get(Number(input.dataset.c))) : "";
+    input.classList.remove("bad");
+    gBad.delete(gKey(row, Number(input.dataset.c)));
+    showSave();
+  }
+});
+
+// Dán một vùng từ Excel: điền theo thứ tự các dòng đang hiện, kiểm tra hết rồi mới ghi
+gridEl.addEventListener("paste", async (e) => {
+  const input = e.target;
+  if (!input.matches("input.g")) return;
+  const text = (e.clipboardData || window.clipboardData).getData("text");
+  if (!/[\t\n]/.test(text.replace(/\n$/, ""))) return; // một giá trị: để trình duyệt tự dán
+  e.preventDefault();
+  const grid = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((line) => line.split("\t"));
+  const rows = visibleGradeRows();
+  const r0 = rows.indexOf(Number(input.dataset.r));
+  const c0 = Number(input.dataset.c);
+  if (r0 + grid.length > rows.length) return popup(`Vùng dán có ${grid.length} dòng nhưng chỉ còn ${rows.length - r0} dòng từ ô này`, "red");
+  if (c0 + Math.max(...grid.map((g) => g.length)) - 1 > GRADE_COLS) return popup("Vùng dán rộng quá, vượt khỏi cột CK", "red");
+  const plan = [];
+  for (let i = 0; i < grid.length; i++) {
+    for (let j = 0; j < grid[i].length; j++) {
+      const parsed = parseScore(grid[i][j]);
+      if (parsed.error) return popup(`Dòng ${i + 1}, cột ${j + 1} của vùng dán sai: "${grid[i][j]}". ${parsed.error}. Chưa dán gì cả.`, "red");
+      if (parsed.value === null) continue; // ô trống trong vùng dán: bỏ qua, không xóa điểm đang có
+      plan.push({ row: gRows[rows[r0 + i]], c: c0 + j, value: parsed.value });
+    }
+  }
+  if (!plan.length) return;
+  const over = plan.filter((p) => p.row.cur.has(p.c) && p.row.cur.get(p.c) !== p.value).length;
+  if (!confirm(`Dán ${plan.length} ô điểm?${over ? `\nCó ${over} ô đã có điểm khác sẽ bị ghi đè.` : ""}`)) return;
+  await applyGradePlan(plan);
+});
+
+async function applyGradePlan(plan) {
+  const queue = [...plan];
+  const worker = async () => {
+    while (queue.length) {
+      const { row, c, value } = queue.shift();
+      const input = row.inputs[c];
+      input.value = fmtScore(value);
+      input.classList.remove("bad");
+      gBad.delete(gKey(row, c));
+      row.cur.set(c, value);
+      updateGradeRow(row);
+      await saveGradeCell(row, c, value);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  showGradeInfo();
+}
+
+$("grade-retry").addEventListener("click", () => {
+  const items = [...gFailed.values()];
+  items.forEach(({ row, c, value }) => saveGradeCell(row, c, value));
+});
+$("grade-reload").addEventListener("click", async () => { await loadGrade(); popup("Đã tải lại bảng điểm", "green"); });
+window.addEventListener("beforeunload", (e) => {
+  if (gPending || gFailed.size) { e.preventDefault(); e.returnValue = ""; }
+});
+
+$("grade-sheet").addEventListener("change", loadGrade);
+$("grade-search").addEventListener("input", applyGradeFilter);
+$("grade-show").addEventListener("change", applyGradeFilter);
+$("grade-dec").addEventListener("change", () => { gRows.forEach(updateGradeRow); });
+$("grade-sort").addEventListener("change", () => { gRows = sortGradeRows(gRows, $("grade-sort").value); renderGrade(); });
+
+// ---- Admin: tạo bảng, SBD, thêm em, khóa, lịch sử ----
+$("grade-create").addEventListener("click", async () => {
+  const year = $("grade-year").value.trim();
+  const name = $("grade-class").value;
+  if (!/^\d{4}-\d{4}$/.test(year) || Number(year.slice(5)) !== Number(year.slice(0, 4)) + 1) return popup("Năm học cần dạng 2026-2027", "orange");
+  if (!name) return popup("Hãy chọn lớp", "orange");
+  if (gSheets.some((s) => s.school_year === year && s.class_name === name)) return popup("Bảng điểm này đã có rồi", "orange");
+  const id = await run(db.rpc("create_grade_sheet", { p_year: year, p_class: name }));
+  $("grade-new").open = false;
+  await loadGradeSheets(id);
+  popup("Đã tạo bảng điểm", "green");
+});
+
+$("grade-sync").addEventListener("click", async () => {
+  const n = await run(db.rpc("sync_grade_sheet", { p_sheet: gSheet.id }));
+  await loadGrade();
+  popup(n ? `Đã thêm ${n} em mới vào bảng điểm` : "Không có em mới nào cần thêm", n ? "green" : "orange");
+});
+
+$("grade-number").addEventListener("click", async () => {
+  if (gRows.some((r) => r.sbd) && !confirm("Bảng đã có SBD. Đánh số lại theo thứ tự tên (001, 002, ...)?")) return;
+  const ordered = [...gRows].sort((a, b) => byName(a.s, b.s));
+  await run(db.rpc("number_grade_sheet", { p_sheet: gSheet.id, p_ids: ordered.map((r) => r.rec.id) }));
+  await loadGrade();
+  popup(`Đã đánh SBD cho ${ordered.length} em`, "green");
+});
+
+$("grade-lock").addEventListener("click", async () => {
+  if (gPending || gFailed.size) return popup("Đang có điểm chưa lưu xong, hãy đợi hoặc thử lưu lại", "orange");
+  if (!gradeLocked()) {
+    if (!confirm("Khóa bảng điểm? Sau đó không ai sửa được điểm cho đến khi Admin mở khóa (có ghi lý do).")) return;
+    await run(db.rpc("set_grade_lock", { p_sheet: gSheet.id, p_lock: true, p_reason: "" }));
+  } else {
+    const reason = prompt("Lý do mở khóa bảng điểm (bắt buộc, sẽ ghi vào lịch sử):");
+    if (reason === null) return;
+    if (!reason.trim()) return popup("Cần ghi lý do mở khóa", "orange");
+    await run(db.rpc("set_grade_lock", { p_sheet: gSheet.id, p_lock: false, p_reason: reason.trim() }));
+  }
+  await loadGradeSheets(gSheet.id);
+});
+
+const HISTORY_KIND = { create: "Tạo bảng", score: "Điểm", sbd: "SBD", lock: "Khóa", unlock: "Mở khóa" };
+$("grade-history").addEventListener("click", async () => {
+  const rows = await run(db.from("grade_history").select("*").eq("sheet_id", gSheet.id).order("id", { ascending: false }).limit(200));
+  const byId = new Map(students.map((s) => [s.id, s]));
+  $("grade-history-list").replaceChildren(...rows.map((h) => {
+    const li = el("li");
+    const who = h.student_id ? byId.get(h.student_id) : null;
+    const what = h.kind === "score" ? `${who ? fullName(who) : "?"} · ${gradeLabel(h.col)}: ${h.old_value === null ? "(trống)" : fmtScore(h.old_value)} → ${h.new_value === null ? "(xóa)" : fmtScore(h.new_value)}`
+      : h.kind === "sbd" ? `${who ? fullName(who) : "?"} · SBD: ${h.old_value || "(trống)"} → ${h.new_value || "(trống)"}`
+      : h.note || HISTORY_KIND[h.kind];
+    const info = el("span", `${HISTORY_KIND[h.kind] || h.kind}: ${what}`);
+    info.append(el("small", `${new Date(h.at).toLocaleString("vi-VN")} · ${h.email || "(không rõ)"}`));
+    li.append(info);
+    return li;
+  }));
+  if (!rows.length) $("grade-history-list").append(el("li", "Chưa có thay đổi nào"));
+  $("grade-history-dialog").showModal();
+});
+$("grade-history-close").addEventListener("click", () => $("grade-history-dialog").close());
+
+// ---- Xuất Excel (XLSX có công thức) ----
+const gradeSlug = (text) => plain(text).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").toUpperCase();
+const colLetter = (n) => { let s = ""; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+
+function writeGradeSheet(book, sheet, rows, status, blank, used) {
+  const first = 5, last = first + GRADE_COLS - 1;           // cột điểm E..AN
+  const avgCol = last + 1, missCol = last + 2, stCol = last + 3;
+  const total = stCol;
+  let name = sheet.class_name.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || "Lop";
+  while (used.has(name.toLowerCase())) name = name.slice(0, 28) + "_" + used.size;
+  used.add(name.toLowerCase());
+  const ws = book.addWorksheet(name, {
+    pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 2, fitToHeight: 0, printTitlesRow: "6:7", printTitlesColumn: "A:D" },
+  });
+  const line = { style: "thin", color: { argb: "FF000000" } };
+  const border = { top: line, left: line, bottom: line, right: line };
+  const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
+  const font = (bold = false, size = 11) => ({ name: "Times New Roman", size, bold });
+  const mid = { horizontal: "center", vertical: "middle", wrapText: true };
+
+  ws.getColumn(1).width = 6; ws.getColumn(2).width = 8; ws.getColumn(3).width = 10; ws.getColumn(4).width = 32;
+  for (let c = first; c <= last; c++) ws.getColumn(c).width = 6.5;
+  ws.getColumn(avgCol).width = 10; ws.getColumn(missCol).width = 8; ws.getColumn(stCol).width = 17;
+
+  const title = (r, text, size, bold = true) => {
+    ws.mergeCells(r, 1, r, total);
+    const cell = ws.getCell(r, 1);
+    cell.value = text; cell.font = font(bold, size); cell.alignment = mid;
+  };
+  title(1, GRADE_ORG[0], 13); title(2, GRADE_ORG[1], 12); title(3, "BẢNG ĐIỂM GIÁO LÝ", 16);
+  title(4, `Năm học: ${sheet.school_year}      Lớp: ${sheet.class_name}      Ngày xuất: ${showDate(today())}`, 11, false);
+
+  // hai hàng tiêu đề
+  const label = (r1, c1, r2, c2, text, color) => {
+    if (r1 !== r2 || c1 !== c2) ws.mergeCells(r1, c1, r2, c2);
+    const cell = ws.getCell(r1, c1);
+    cell.value = text;
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+      const x = ws.getCell(r, c);
+      x.font = font(true); x.alignment = mid; x.border = border; x.fill = fill(color);
+    }
+  };
+  label(6, 1, 7, 1, "STT", "FFE5E7EB"); label(6, 2, 7, 2, "SBD", "FFE5E7EB"); label(6, 3, 7, 3, "Mã HS", "FFE5E7EB");
+  label(6, 4, 7, 4, "Tên thánh – Họ và tên", "FFE5E7EB");
+  label(6, first, 6, first + 29, "BÀI HỌC", "FFDCEBFA");
+  label(6, first + 30, 6, first + 33, "KIỂM TRA THƯỜNG XUYÊN", "FFDDF3E4");
+  label(6, first + 34, 6, last, "ĐỊNH KỲ", "FFFCE9CC");
+  for (let c = 1; c <= GRADE_COLS; c++) label(7, first + c - 1, 7, first + c - 1, gradeLabel(c), c <= 30 ? "FFDCEBFA" : c <= 34 ? "FFDDF3E4" : "FFFCE9CC");
+  label(6, avgCol, 7, avgCol, "Điểm trung bình", "FFE5E7EB"); label(6, missCol, 7, missCol, "Số cột thiếu", "FFE5E7EB"); label(6, stCol, 7, stCol, "Trạng thái", "FFE5E7EB");
+  ws.getRow(7).height = 30;
+
+  const shown = rows.filter((r) => !status || (status === "complete") === (r.server.size === GRADE_COLS));
+  const dec = gradeDec();
+  shown.forEach((row, i) => {
+    const r = 8 + i;
+    const range = `${colLetter(first)}${r}:${colLetter(last)}${r}`;
+    const stat = gradeStat(row.server);
+    const cells = [i + 1, row.sbd, row.s.code, fullName(row.s)];
+    cells.forEach((v, k) => { ws.getCell(r, k + 1).value = v; });
+    for (let c = 1; c <= GRADE_COLS; c++) {
+      const v = blank ? undefined : row.server.get(c);
+      if (v !== undefined) ws.getCell(r, first + c - 1).value = v;
+    }
+    const n = blank ? 0 : stat.n;
+    ws.getCell(r, avgCol).value = { formula: `IF(COUNT(${range})=0,"",AVERAGE(${range}))`, result: n ? (blank ? "" : stat.cents / n / 100) : "" };
+    ws.getCell(r, missCol).value = { formula: `${GRADE_COLS}-COUNT(${range})`, result: GRADE_COLS - n };
+    ws.getCell(r, stCol).value = { formula: `IF(COUNT(${range})=0,"Chưa có điểm",IF(COUNT(${range})=${GRADE_COLS},"Đã đủ điểm","Chưa hoàn thành"))`, result: gradeStatus(n) };
+    for (let c = 1; c <= total; c++) {
+      const cell = ws.getCell(r, c);
+      cell.border = border; cell.font = font(c === 4 || c === avgCol);
+      cell.alignment = c === 4 ? { vertical: "middle", horizontal: "left", indent: 1 } : mid;
+    }
+    ws.getCell(r, avgCol).numFmt = dec === 1 ? "0.0" : "0.00";
+    for (let c = first; c <= last; c++) ws.getCell(r, c).numFmt = "General";
+  });
+  ws.views = [{ state: "frozen", xSplit: 4, ySplit: 7 }];
+  ws.autoFilter = { from: { row: 7, column: 1 }, to: { row: 7 + Math.max(shown.length, 1), column: total } };
+}
+
+async function exportGrades(all, blank = false) {
+  if (typeof ExcelJS === "undefined") return popup("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi tải lại trang", "red");
+  if (!gSheet) return;
+  if (gPending || gFailed.size || gBad.size) return popup("Còn điểm chưa lưu xong, hãy đợi hoặc sửa ô sai rồi xuất lại", "orange");
+  const targets = all ? gSheets.filter((s) => s.school_year === gSheet.school_year) : [gSheet];
+  const status = blank ? "" : $("grade-export-filter").value;
+  const book = new ExcelJS.Workbook();
+  const used = new Set();
+  for (const sheet of targets) {
+    const rows = sheet.id === gSheet.id ? gRows : await fetchGradeRows(sheet);
+    writeGradeSheet(book, sheet, sortGradeRows([...rows], "sbd"), status, blank, used);
+  }
+  const buffer = await book.xlsx.writeBuffer();
+  const part = all ? "TOAN_BO" : "LOP_" + gradeSlug(gSheet.class_name);
+  const link = el("a");
+  link.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  link.download = `${blank ? "MAU_NHAP_DIEM" : "BANG_DIEM_GIAO_LY"}_${part}_${gSheet.school_year}.xlsx`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+$("grade-export").addEventListener("click", () => exportGrades(false));
+$("grade-export-all").addEventListener("click", () => exportGrades(true));
+$("grade-template").addEventListener("click", () => exportGrades(false, true));
+
+// ---- Nhập điểm từ Excel: xem trước, chỉ ghi khi xác nhận, ô trống không xóa điểm đang có ----
+$("grade-import-file").addEventListener("change", async (e) => {
+  const input = e.target;
+  const file = input.files[0];
+  if (!file) return;
+  $("grade-import-errors").replaceChildren();
+  input.disabled = true;
+  try {
+    if (typeof XLSX === "undefined") throw new Error("Chưa tải được thư viện Excel");
+    if (!gSheet) throw new Error("Hãy chọn bảng điểm trước");
+    if (gradeLocked()) throw new Error("Bảng điểm đã khóa, Admin cần mở khóa trước");
+    if (gPending || gFailed.size) throw new Error("Còn điểm chưa lưu xong, hãy đợi rồi nhập lại");
+    const book = XLSX.read(await file.arrayBuffer(), { raw: true });
+    const data = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, blankrows: false, raw: true });
+    const headAt = data.findIndex((row) => row.some((v) => same(v) === same("Mã HS")));
+    if (headAt === -1) throw new Error('Không thấy cột "Mã HS". Hãy dùng file xuất từ web hoặc "Tải file mẫu nhập điểm".');
+    const head = data[headAt].map(same);
+    const codeCol = head.indexOf(same("Mã HS"));
+    const sbdCol = head.indexOf(same("SBD"));
+    // cột điểm: dòng tiêu đề dưới cùng ghi "1".."30","KTTX 1".."CK" (hoặc "Bài 1")
+    const named = data[headAt + 1] ? data[headAt + 1].map(same) : [];
+    const scoreCols = [];
+    for (let c = 1; c <= GRADE_COLS; c++) {
+      const want = [same(gradeLabel(c)), same(gradeLabel(c).replace("Bài ", ""))];
+      let at = head.findIndex((h, i) => want.includes(h) && i > codeCol);
+      if (at === -1) at = named.findIndex((h, i) => want.includes(h) && i > codeCol);
+      scoreCols[c] = at;
+    }
+    const missingCols = scoreCols.map((v, c) => (v === -1 ? gradeLabel(c) : null)).filter(Boolean);
+    if (missingCols.length) throw new Error("Thiếu cột điểm: " + missingCols.slice(0, 5).join(", ") + (missingCols.length > 5 ? "…" : ""));
+    const dataStart = named.some((h) => scoreCols.slice(1).includes(named.indexOf(h)) && h) && scoreCols.every((c, i) => i === 0 || c >= 0) && !head.includes(same("Bài 1")) ? headAt + 2 : headAt + 1;
+
+    const byCode = new Map(gRows.map((r) => [r.s.code.toUpperCase(), r]));
+    const errors = [], plan = [], sbdPlan = [], seen = new Set();
+    let same_ = 0;
+    data.slice(dataStart).forEach((line, i) => {
+      const code = clean(line[codeCol]).toUpperCase();
+      if (!code) return;
+      const at = `Dòng ${dataStart + i + 1} (${code})`;
+      const row = byCode.get(code);
+      if (!row) { errors.push(`${at}: không có trong bảng điểm này`); return; }
+      if (seen.has(code)) { errors.push(`${at}: mã bị trùng trong file`); return; }
+      seen.add(code);
+      for (let c = 1; c <= GRADE_COLS; c++) {
+        const raw = line[scoreCols[c]];
+        if (raw === undefined || clean(raw) === "") continue;
+        const parsed = parseScore(typeof raw === "number" ? String(raw) : raw);
+        if (parsed.error) { errors.push(`${at}, ${gradeLabel(c)}: "${raw}" sai. ${parsed.error}`); continue; }
+        if (row.cur.get(c) === parsed.value) same_++;
+        else plan.push({ row, c, value: parsed.value });
+      }
+      if (sbdCol >= 0 && role === "admin") {
+        const sbd = clean(line[sbdCol]);
+        if (sbd && sbd !== row.sbd) sbdPlan.push({ row, sbd, at });
+      }
+    });
+    const sbdSeen = new Map();
+    sbdPlan.forEach(({ sbd, at }) => { if (sbdSeen.has(sbd)) errors.push(`${at}: SBD ${sbd} trùng với ${sbdSeen.get(sbd)}`); sbdSeen.set(sbd, at); });
+    gRows.forEach((r) => {
+      if (r.sbd && sbdSeen.has(r.sbd) && !sbdPlan.some((p) => p.row === r) && !errors.length === false) { /* SBD cũ giữ nguyên, kiểm tra bên dưới */ }
+    });
+    sbdPlan.forEach(({ sbd, row, at }) => {
+      const other = gRows.find((r) => r !== row && r.sbd === sbd && !sbdPlan.some((p) => p.row === r));
+      if (other) errors.push(`${at}: SBD ${sbd} đang dùng cho ${fullName(other.s)}`);
+    });
+
+    if (errors.length) {
+      $("grade-import-errors").replaceChildren(...errors.slice(0, 50).map((t) => el("li", t)));
+      return popup(`File có ${errors.length} lỗi nên chưa nhập gì cả. Sửa file rồi chọn lại.`, "red");
+    }
+    const over = plan.filter((p) => p.row.cur.has(p.c)).length;
+    if (!plan.length && !sbdPlan.length) return popup("Không có gì thay đổi so với bảng điểm hiện tại", "orange");
+    if (!confirm(`Nhập từ file:\n- ${plan.length - over} ô điểm mới\n- ${over} ô đã có điểm sẽ bị ghi đè\n- ${same_} ô giống hệt, bỏ qua\n- ${sbdPlan.length} SBD thay đổi\nÔ trống trong file không xóa điểm. Tiếp tục?`)) return;
+
+    if (sbdPlan.length) { // hai bước để tránh trùng tạm thời khi hoán đổi SBD
+      for (const { row } of sbdPlan) await run(db.from("grade_records").update({ sbd: "" }).eq("id", row.rec.id));
+      for (const { row, sbd } of sbdPlan) await run(db.from("grade_records").update({ sbd }).eq("id", row.rec.id));
+    }
+    await applyGradePlan(plan);
+    await loadGrade();
+    popup(`Đã nhập ${plan.length} ô điểm${sbdPlan.length ? ` và ${sbdPlan.length} SBD` : ""}`, "green");
+  } catch (error) {
+    popup("Không nhập được: " + error.message, "red");
+  } finally {
+    input.value = "";
+    input.disabled = false;
+  }
+});
+
+async function openGrades() {
+  await loadStudents();
+  const classes = [...new Set(students.filter((s) => s.active && s.class_name).map((s) => s.class_name))].sort((a, b) => a.localeCompare(b, "vi"));
+  $("grade-class").replaceChildren(...classes.map((c) => { const o = el("option", c); o.value = c; return o; }));
+  if (!$("grade-year").value) $("grade-year").value = gradeYearDefault();
+  await loadGradeSheets();
+}
+
 // ===== Đổi mật khẩu =====
 $("password-btn").addEventListener("click", () => $("password-dialog").showModal());
 $("password-close").addEventListener("click", () => $("password-dialog").close());
@@ -1422,12 +2080,13 @@ document.querySelectorAll("[data-tab]").forEach((button) => {
   button.addEventListener("click", async () => {
     const tab = button.dataset.tab;
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b === button));
-    ["scan", "list", "students", "stats", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
+    ["scan", "list", "students", "grades", "stats", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
     $("mass-box").hidden = tab !== "scan" && tab !== "list";
     if (tab !== "scan") await stopCamera();
     if (tab === "list") { await loadStudents(); await loadAttendance(); }
     if (tab === "accounts") { await loadAccounts(); await loadAudit().catch(() => {}); }
     if (tab === "stats") { await loadMasses(massId()); await loadStats(); }
+    if (tab === "grades") await openGrades();
   });
 });
 

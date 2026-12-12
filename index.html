@@ -3,76 +3,33 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Điểm danh đi lễ</title>
+  <title>Điểm Danh - Giáo Xứ Hòa Giang</title>
   <!-- Favicon Google & Trình duyệt web -->
-    <link rel="icon" type="image/png" sizes="96x96" href="./favicon.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="./favicon.png" />
+  <link rel="icon" type="image/png" sizes="96x96" href="./favicon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="./favicon.png" />
 
-    <!-- Apple Touch Icon (Dành cho iOS/Safari) -->
-    <link
-      rel="apple-touch-icon"
-      sizes="57x57"
-      href="./favicon/apple-icon-57x57.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="60x60"
-      href="./favicon/apple-icon-60x60.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="72x72"
-      href="./favicon/apple-icon-72x72.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="76x76"
-      href="./favicon/apple-icon-76x76.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="114x114"
-      href="./favicon/apple-icon-114x114.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="120x120"
-      href="./favicon/apple-icon-120x120.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="144x144"
-      href="./favicon/apple-icon-144x144.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="152x152"
-      href="./favicon/apple-icon-152x152.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      sizes="180x180"
-      href="./favicon/apple-icon-180x180.png"
-    />
+  <!-- Apple Touch Icon (Dành cho iOS/Safari) -->
+  <link rel="apple-touch-icon" sizes="57x57" href="./favicon/apple-icon-57x57.png" />
+  <link rel="apple-touch-icon" sizes="60x60" href="./favicon/apple-icon-60x60.png" />
+  <link rel="apple-touch-icon" sizes="72x72" href="./favicon/apple-icon-72x72.png" />
+  <link rel="apple-touch-icon" sizes="76x76" href="./favicon/apple-icon-76x76.png" />
+  <link rel="apple-touch-icon" sizes="114x114" href="./favicon/apple-icon-114x114.png" />
+  <link rel="apple-touch-icon" sizes="120x120" href="./favicon/apple-icon-120x120.png" />
+  <link rel="apple-touch-icon" sizes="144x144" href="./favicon/apple-icon-144x144.png" />
+  <link rel="apple-touch-icon" sizes="152x152" href="./favicon/apple-icon-152x152.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./favicon/apple-icon-180x180.png" />
 
-    <!-- Android & PWA & Windows -->
-    <link rel="icon" type="image/png" sizes="192x192" href="./favicon.png" />
-    <meta name="msapplication-TileColor" content="#ffffff" />
-    <meta
-      name="msapplication-TileImage"
-      content="./favicon/ms-icon-144x144.png"
-    />
-    <meta name="theme-color" content="#ffffff" />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <meta name="theme-color" content="#1f3a68">
+  <!-- Android & PWA & Windows -->
+  <link rel="icon" type="image/png" sizes="192x192" href="./favicon.png" />
+  <meta name="msapplication-TileColor" content="#ffffff" />
+  <meta name="msapplication-TileImage" content="./favicon/ms-icon-144x144.png" />
+  <meta name="theme-color" content="#ffffff" />
   <!-- Font Be Vietnam Pro: hiển thị tiếng Việt giống nhau trên mọi máy -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <div id="popup" role="status"></div>
@@ -100,6 +57,7 @@
       <button data-tab="scan" class="active need-edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></svg><span>Quét thẻ</span></button>
       <button data-tab="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><span>Có mặt / Vắng</span></button>
       <button data-tab="students"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.500 2.4 6.500 6M16 5a3.2 3.2 0 0 1 0 6M18 14.500c2.2.8 3.5 2.800 3.500 5.500"/></svg><span>Học sinh</span></button>
+      <button data-tab="grades" class="need-edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/></svg><span>Điểm</span></button>
       <button data-tab="stats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20v-7M22 20H2"/></svg><span>Thống kê</span></button>
       <button data-tab="accounts" class="need-admin"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Tài khoản</span></button>
     </nav>
@@ -211,6 +169,53 @@
         </div>
       </section>
 
+      <section id="tab-grades" class="card" hidden>
+        <h2>Quản lý điểm giáo lý</h2>
+        <label>Bảng điểm <select id="grade-sheet"></select></label>
+        <details id="grade-new" class="need-admin">
+          <summary>+ Tạo bảng điểm mới</summary>
+          <label>Năm học <input id="grade-year" placeholder="2026-2027" maxlength="9" autocomplete="off"></label>
+          <label>Lớp <select id="grade-class"></select></label>
+          <button id="grade-create">Tạo bảng điểm</button>
+          <p class="muted">Lấy các em đang sinh hoạt của lớp đó. Mỗi cặp (năm học, lớp) chỉ có một bảng. Em chuyển lớp sau này vẫn giữ điểm trong bảng cũ.</p>
+        </details>
+        <p id="grade-info" class="muted"></p>
+        <div id="grade-actions">
+          <input id="grade-search" type="search" placeholder="Tìm theo tên, mã, SBD">
+          <label>Sắp xếp
+            <select id="grade-sort"><option value="sbd">Theo SBD</option><option value="name">Theo tên</option></select>
+          </label>
+          <label>Hiện
+            <select id="grade-show"><option value="">Tất cả</option><option value="incomplete">Chưa đủ điểm</option><option value="complete">Đã đủ điểm</option></select>
+          </label>
+          <label>Số lẻ của điểm trung bình
+            <select id="grade-dec"><option value="2">2 chữ số</option><option value="1">1 chữ số</option></select>
+          </label>
+          <div class="filters need-admin">
+            <button id="grade-number" class="ghost">Đánh SBD tự động</button>
+            <button id="grade-sync" class="ghost">Thêm em mới của lớp</button>
+            <button id="grade-lock" class="ghost">Khóa bảng điểm</button>
+            <button id="grade-history" class="ghost">Lịch sử chỉnh sửa</button>
+          </div>
+          <label>Xuất Excel
+            <select id="grade-export-filter"><option value="">Tất cả các em</option><option value="incomplete">Chỉ em chưa đủ điểm</option><option value="complete">Chỉ em đã đủ điểm</option></select>
+          </label>
+          <div class="filters">
+            <button id="grade-export" class="ghost">Xuất bảng điểm lớp này</button>
+            <button id="grade-export-all" class="ghost">Xuất mọi lớp của năm học</button>
+            <button id="grade-template" class="ghost">Tải file mẫu nhập điểm</button>
+          </div>
+          <label>Nhập điểm từ Excel <input id="grade-import-file" type="file" accept=".xlsx"></label>
+          <ul id="grade-import-errors" class="rows"></ul>
+        </div>
+        <p id="grade-save" class="save-state" aria-live="polite">Đã lưu</p>
+        <div class="filters">
+          <button id="grade-retry" class="ghost" hidden>Thử lưu lại</button>
+          <button id="grade-reload" class="ghost" hidden>Tải lại bảng điểm</button>
+        </div>
+        <div id="grade-wrap" class="grid-wrap"><table id="grade-table" class="grid"></table></div>
+      </section>
+
       <section id="tab-accounts" class="card" hidden>
         <p class="muted">Tạo tài khoản mới ở Supabase (Authentication → Users → Add user), rồi quay lại đây chọn quyền.</p>
         <ul id="account-list" class="rows"></ul>
@@ -261,7 +266,15 @@
     <button id="detail-print" class="need-edit">In thẻ</button>
     <button id="detail-edit" class="ghost need-edit">Sửa thông tin</button>
     <button id="detail-toggle" class="ghost need-edit"></button>
+    <button id="detail-delete" class="danger need-admin">Xóa học sinh</button>
     <button id="detail-close" class="ghost">Đóng</button>
+  </dialog>
+
+  <dialog id="grade-history-dialog">
+    <h2>Lịch sử chỉnh sửa bảng điểm</h2>
+    <p class="muted">200 thay đổi mới nhất của bảng này.</p>
+    <ul id="grade-history-list" class="rows"></ul>
+    <button id="grade-history-close" class="ghost">Đóng</button>
   </dialog>
 
   <!-- Hộp lý do điểm danh tay -->
@@ -304,6 +317,6 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
