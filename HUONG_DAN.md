@@ -145,3 +145,37 @@ Cái mới:
 - **Cảnh báo vắng liên tiếp** (mặc định 3 buổi, chỉnh được) ở đầu tab Thống kê, theo lớp và loại buổi đang chọn.
 - **Tìm không dấu:** gõ "nguyen van an" vẫn ra "Nguyễn Văn Ân".
 - **Báo cáo tháng theo mẫu bản thông báo** (tab Thống kê): cột Mã HS, Tên Thánh - Họ Và Tên, Tuần 1 đến Tuần 5, mỗi tuần có TL và GL. Có mặt ✓, vắng X, ô trống là chưa diễn ra hoặc tuần đó không có buổi. Chọn tháng và lớp rồi bấm "Xuất Excel báo cáo tháng" (chọn "Tất cả các lớp" thì mỗi lớp một sheet) hoặc "In báo cáo A4" (mỗi lớp một trang, có chỗ ký tên). Tuần tính từ thứ Hai đến Chủ nhật.
+
+## Nâng cấp v9 (ngày sinh hoạt, kết thúc buổi, nhật ký, sao lưu và phục hồi)
+
+### Thứ tự các file SQL (máy mới chạy lần lượt, máy đang dùng chỉ chạy file còn thiếu)
+| Thứ tự | File | Việc |
+|---|---|---|
+| 1 | `supabase.sql` | Tạo bảng và khóa. Chỉ chạy một lần |
+| 2 | `nang_cap.sql` | Thêm ngày sinh, giới tính (chỉ khi dùng bản supabase.sql rất cũ) |
+| 3 | `phan_quyen.sql` | 3 cấp tài khoản |
+| 4 | `nang_cap_2.sql` | v8: loại buổi TL/GL, người quét, ghi chú |
+| 5 | `nang_cap_3.sql` | v9: ngày vào/nghỉ, kết thúc buổi, nhật ký |
+| - | `hoan_tac_nang_cap_3.sql` | Chỉ khi cần quay lại trước v9 |
+
+### Đưa v9 lên (theo thứ tự)
+1. **Sao lưu trước:** vào web bản v8, tab Thống kê, bấm "Sao lưu toàn bộ lượt điểm danh (CSV)" và "Xuất Excel danh sách học sinh". Cất 2 file ở máy, không đưa vào thư mục dự án.
+2. Chạy `nang_cap_3.sql` trong Supabase > SQL Editor. Chạy lại cũng không hỏng. Phải chạy TRƯỚC khi đưa web v9 lên.
+3. Chép file mới vào thư mục dự án (không đè `config.js`), rồi `git add .`, `git commit -m "v9"`, `git push`.
+4. Mở web, bấm Ctrl+F5. Vào tab Thống kê, thấy nút "Sao lưu đầy đủ (Excel nhiều sheet)" là đã lên v9.
+
+### Cái mới
+- **Ngày vào / ngày nghỉ sinh hoạt:** em mới thêm có ngày vào là hôm nay (sửa được trong form học sinh), nên các buổi trước đó không bị tính vắng. Bấm "Ngưng sinh hoạt" thì ghi ngày nghỉ; các buổi sau ngày đó không tính vắng. Em cũ chưa có ngày vào thì tính từ đầu như trước.
+- **Kết thúc buổi:** buổi có 3 trạng thái: Chuẩn bị (chưa tới ngày), Đang diễn ra, Đã kết thúc. Bấm "Kết thúc buổi" thì khóa điểm danh. Sau đó **database** (không chỉ giao diện) chỉ cho Admin thêm, bỏ điểm danh, sửa hoặc mở lại buổi đó. Buổi đã qua ngày mà chưa bấm kết thúc vẫn được tính vắng như v8.
+- **Nhật ký thao tác** (tab Tài khoản, chỉ Admin): ghi mọi thêm, sửa, xóa học sinh, buổi, điểm danh kèm giờ và email tài khoản. Do database tự ghi, web không sửa hay xóa được. Vì cả ban điều hành dùng chung một tài khoản, nhật ký chỉ biết "tài khoản chung"; ai quét thì xem cột "Người quét" (tên do người dùng tự gõ, không phải bằng chứng chắc chắn).
+- **Lấy đủ danh sách:** trước đây Supabase chỉ trả tối đa 1000 dòng và web không báo khi bị cắt. Nay lấy từng đợt cho đủ.
+
+### Sao lưu và phục hồi
+- Tab Thống kê, "Sao lưu đầy đủ (Excel nhiều sheet)": gồm học sinh, buổi, điểm danh; Admin có thêm danh sách tài khoản (chỉ email và quyền, **không có mật khẩu** vì không ai lấy ra được) và nhật ký. File này có tên thiếu nhi: cất ở máy cá nhân, không gửi nhóm chat, không đưa vào GitHub.
+- Nên sao lưu mỗi tháng và trước mỗi lần chạy SQL mới.
+- Phục hồi (tab Tài khoản, chỉ Admin): chọn file sao lưu. Web chỉ **thêm phần còn thiếu** (học sinh theo mã, buổi theo ngày + tên, điểm danh), không xóa, không ghi đè. Chạy lại lần hai không thêm trùng. Tài khoản đăng nhập không phục hồi qua đây: tạo lại ở Supabase rồi cấp quyền.
+- Nếu mất hết dữ liệu: tạo bảng bằng các file SQL theo thứ tự ở trên, rồi dùng chức năng phục hồi.
+
+### Quay lại bản cũ nếu có sự cố
+1. Web: trong thư mục dự án chạy `git log --oneline` tìm dòng commit v8, rồi `git revert <mã commit v9>` và `git push`.
+2. Database: chạy `hoan_tac_nang_cap_3.sql` (bỏ nhật ký, ngày vào/nghỉ, trạng thái kết thúc; dữ liệu học sinh, buổi, điểm danh vẫn còn).
