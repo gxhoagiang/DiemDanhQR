@@ -209,3 +209,6 @@ Web: `git revert` commit v10. Database: `hoan_tac_nang_cap_4.sql` (xóa hết b�
 
 ### Chưa kiểm chứng
 Đã thử trên database PostgreSQL giả lập quyền và trình duyệt với Supabase giả; chưa thử trên Supabase thật, Excel thật, điện thoại thật, 500 học sinh thật. Hãy thử với một lớp nhỏ trước.
+
+### Ngày sinh và giới tính có thể để trống
+Khi nhập Excel, dán danh sách hoặc thêm từng em, hai cột này để trống được, bổ sung sau bằng nút Sửa. Nếu có điền mà sai (ví dụ giới tính khác Nam/Nữ) thì web báo lỗi và không nhập gì. Em thiếu ngày sinh được coi là trùng khi trùng cả họ tên và lớp.

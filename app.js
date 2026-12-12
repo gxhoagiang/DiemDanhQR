@@ -490,7 +490,7 @@ $("student-form").addEventListener("submit", async (e) => {
   const info = {
     saint_name: $("saint").value.trim(),
     full_name: $("name").value.trim(),
-    birth_date: $("birth").value,
+    birth_date: $("birth").value || null,
     gender: $("gender").value,
     class_name: $("class").value.trim(),
   };
@@ -545,7 +545,7 @@ function parseDate(text) {
 
 $("import-btn").addEventListener("click", async () => {
   await loadStudents();
-  const key = (s) => `${s.full_name.toLowerCase()}|${s.birth_date}`;
+  const key = (s) => `${s.full_name.toLowerCase()}|${s.birth_date || ""}|${s.birth_date ? "" : s.class_name.toLowerCase()}`;
   const seen = new Set(students.map(key));
   const rows = [], errors = [];
   let skipped = 0;
@@ -554,10 +554,10 @@ $("import-btn").addEventListener("click", async () => {
     if (!line.trim()) return;
     // Excel dán ra các cột cách nhau bằng phím Tab ("\t")
     const [saint = "", name = "", birth = "", gender = "", className = ""] = line.split("\t").map((c) => c.trim());
-    const date = parseDate(birth);
-    const g = { nam: "Nam", "nữ": "Nữ" }[gender.normalize("NFC").toLowerCase()];
-    if (!name || !date || !g || !className) {
-      errors.push(`Dòng ${i + 1}: ${!name ? "thiếu họ tên" : !date ? "ngày sinh sai" : !g ? "giới tính phải là Nam hoặc Nữ" : "thiếu lớp"}`);
+    const date = birth ? parseDate(birth) : null; // ngày sinh, giới tính có thể để trống, bổ sung sau
+    const g = gender ? { nam: "Nam", "nữ": "Nữ" }[gender.normalize("NFC").toLowerCase()] : "";
+    if (!name || (birth && !date) || g === undefined || !className) {
+      errors.push(`Dòng ${i + 1}: ${!name ? "thiếu họ tên" : birth && !date ? "ngày sinh sai" : g === undefined ? "giới tính phải là Nam hoặc Nữ (hoặc để trống)" : "thiếu lớp"}`);
       return;
     }
     const row = { saint_name: saint, full_name: name, birth_date: date, gender: g, class_name: className };
@@ -693,7 +693,7 @@ function checkRows(rows) {
   const missing = HEADERS.filter((_, i) => column[i] === -1);
   if (missing.length) return { fatal: "File thiếu cột: " + missing.join(", ") };
 
-  const key = (s) => same(s.full_name) + "|" + s.birth_date;
+  const key = (s) => same(s.full_name) + "|" + (s.birth_date || "") + "|" + (s.birth_date ? "" : same(s.class_name));
   const seen = new Set(students.map(key));
   const valid = [], errors = [];
   let duplicates = 0;
@@ -705,14 +705,14 @@ function checkRows(rows) {
     const student = {
       saint_name: clean(saint),
       full_name: clean(name),
-      birth_date: toDate(birth),
-      gender: ["Nam", "Nữ"].find((g) => same(g) === same(gender)),
+      birth_date: clean(birth) ? toDate(birth) : null, // để trống được, bổ sung sau
+      gender: clean(gender) ? ["Nam", "Nữ"].find((g) => same(g) === same(gender)) : "",
       class_name: clean(className),
     };
     const wrong = [];
     if (!student.full_name) wrong.push("thiếu họ tên");
-    if (!student.birth_date) wrong.push("ngày sinh sai");
-    if (!student.gender) wrong.push("giới tính phải là Nam hoặc Nữ");
+    if (clean(birth) && !student.birth_date) wrong.push("ngày sinh sai (hoặc để trống)");
+    if (student.gender === undefined) wrong.push("giới tính phải là Nam hoặc Nữ (hoặc để trống)");
     if (!student.class_name) wrong.push("thiếu lớp");
 
     if (wrong.length) errors.push(`Dòng ${index + 2}: ${wrong.join(", ")}`);
