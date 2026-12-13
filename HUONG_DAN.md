@@ -159,6 +159,8 @@ Cái mới:
 | - | `hoan_tac_nang_cap_3.sql` | Chỉ khi cần quay lại trước v9 |
 | 6 | `nang_cap_4.sql` | v10: bảng điểm giáo lý, xóa học sinh (Admin) |
 | - | `hoan_tac_nang_cap_4.sql` | Chỉ khi cần bỏ phần điểm (XÓA HẾT điểm đã nhập) |
+| 7 | `nang_cap_5.sql` | v11: vá bảo mật, thêm cột Khu và ngày sinh chưa đủ |
+| - | `hoan_tac_nang_cap_5.sql` | Chỉ khi cần quay lại trước v11 (không xóa dữ liệu) |
 
 ### Đưa v9 lên (theo thứ tự)
 1. **Sao lưu trước:** vào web bản v8, tab Thống kê, bấm "Sao lưu toàn bộ lượt điểm danh (CSV)" và "Xuất Excel danh sách học sinh". Cất 2 file ở máy, không đưa vào thư mục dự án.
@@ -218,3 +220,10 @@ Tab "Học sinh" > mục "In thẻ theo lớp": chọn lớp rồi bấm "In th�
 
 ### Khung chọn buổi lễ
 Danh sách buổi hiện dạng "13/12 · TL · CN III Mùa Vọng" (TL = Thánh lễ, GL = Giáo lý; chỉ hiện năm khi khác năm nay). Cùng ngày thì Thánh lễ xếp trước Giáo lý. Nút Kết thúc/Mở lại/Sửa/Xóa nằm chung một hàng.
+
+## Nâng cấp v11 (bảo mật, sao lưu, cột Khu)
+1. Supabase > SQL Editor: chạy `nang_cap_5.sql` TRƯỚC khi đưa web lên (thêm cột Khu, vá bảo mật). Chạy lại không hỏng.
+2. Đọc `BAO_CAO_BAO_MAT.md` (kết quả kiểm toán).
+3. **Nhập danh sách có cột "Khu"**: file Excel có thêm cột `Khu` thì web lưu luôn. Ngày sinh ghi chưa đủ (vd `.../10/2019`) được lưu dạng chữ, không bỏ em đi; sửa sau bằng nút "Sửa thông tin".
+4. **Sao lưu theo nhóm**: tab Thống kê > "Nhóm dữ liệu sao lưu" > "Tạo file sao lưu". Cất file trên máy cá nhân.
+5. **Phục hồi**: tab Tài khoản > "Phục hồi từ file sao lưu". Web kiểm tra số dòng, hỏi xác nhận, chỉ thêm phần thiếu, cuối cùng hiện báo cáo. Nếu database mất dữ liệu: chạy lại các file `.sql` theo thứ tự (khôi phục cấu trúc), đăng nhập Admin, rồi phục hồi từ file sao lưu mới nhất.

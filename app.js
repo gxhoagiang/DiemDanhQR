@@ -470,7 +470,7 @@ function renderStudents() {
   $("student-list").replaceChildren(...searchResult().map((s) => {
     const li = el("li");
     const info = el("span", fullName(s));
-    info.append(el("small", `${s.code} · ${s.class_name}${s.active ? "" : " · đã ngưng"}`));
+    info.append(el("small", `${s.code} · ${s.class_name}${s.area ? " · Khu " + s.area : ""}${s.active ? "" : " · đã ngưng"}`));
     const button = el("button", "Xem", "ghost");
     button.addEventListener("click", () => openDetail(s));
     li.append(info, button);
@@ -497,8 +497,10 @@ $("student-form").addEventListener("submit", async (e) => {
     saint_name: $("saint").value.trim(),
     full_name: $("name").value.trim(),
     birth_date: $("birth").value || null,
+    birth_text: $("birth").value ? "" : $("birth-text").value.trim(), // ngày sinh chưa đủ, ghi dạng chữ
     gender: $("gender").value,
     class_name: $("class").value.trim(),
+    area: $("area").value.trim(),
   };
   // Ngày vào sinh hoạt: để trống khi thêm mới thì database tự lấy hôm nay; khi sửa thì để trống = giữ nguyên
   if ($("start-date").value) info.start_date = $("start-date").value;
@@ -520,8 +522,10 @@ $("detail-edit").addEventListener("click", () => {
   $("saint").value = editing.saint_name;
   $("name").value = editing.full_name;
   $("birth").value = editing.birth_date || "";
+  $("birth-text").value = editing.birth_text || "";
   $("gender").value = editing.gender;
   $("class").value = editing.class_name;
+  $("area").value = editing.area || "";
   $("start-date").value = editing.start_date || "";
   $("form-title").textContent = "Sửa " + editing.code;
   $("save-btn").textContent = "Lưu thay đổi";
@@ -559,14 +563,15 @@ $("import-btn").addEventListener("click", async () => {
   $("import-text").value.split("\n").forEach((line, i) => {
     if (!line.trim()) return;
     // Excel dán ra các cột cách nhau bằng phím Tab ("\t")
-    const [saint = "", name = "", birth = "", gender = "", className = ""] = line.split("\t").map((c) => c.trim());
+    const [saint = "", name = "", birth = "", gender = "", className = "", area = ""] = line.split("\t").map((c) => c.trim());
     const date = birth ? parseDate(birth) : null; // ngày sinh, giới tính có thể để trống, bổ sung sau
+    const partial = birth && !date ? birth : ""; // ngày sinh chưa đủ (vd .../10/2019): giữ dạng chữ
     const g = gender ? { nam: "Nam", "nữ": "Nữ" }[gender.normalize("NFC").toLowerCase()] : "";
-    if (!name || (birth && !date) || g === undefined || !className) {
-      errors.push(`Dòng ${i + 1}: ${!name ? "thiếu họ tên" : birth && !date ? "ngày sinh sai" : g === undefined ? "giới tính phải là Nam hoặc Nữ (hoặc để trống)" : "thiếu lớp"}`);
+    if (!name || g === undefined || !className) {
+      errors.push(`Dòng ${i + 1}: ${!name ? "thiếu họ tên" : g === undefined ? "giới tính phải là Nam hoặc Nữ (hoặc để trống)" : "thiếu lớp"}`);
       return;
     }
-    const row = { saint_name: saint, full_name: name, birth_date: date, gender: g, class_name: className };
+    const row = { saint_name: saint, full_name: name, birth_date: date, birth_text: partial, gender: g, class_name: className, area };
     if (seen.has(key(row))) return skipped++; // đã có trong danh sách
     seen.add(key(row));
     rows.push(row);
@@ -626,9 +631,10 @@ async function openDetail(s) {
   current = s;
   $("detail-card").replaceChildren(makeCard(s));
   $("detail-info").textContent = [
-    "Ngày sinh: " + (s.birth_date ? showDate(s.birth_date) : "(chưa có)"),
+    "Ngày sinh: " + (s.birth_date ? showDate(s.birth_date) : s.birth_text ? s.birth_text + " (chưa đủ)" : "(chưa có)"),
     "Giới tính: " + (s.gender || "(chưa có)"),
     "Lớp: " + (s.class_name || "(chưa có)"),
+    "Khu: " + (s.area || "(chưa có)"),
   ].join(" · ");
   $("detail-toggle").textContent = s.active ? "Ngưng sinh hoạt" : "Cho sinh hoạt lại";
   $("detail-history").replaceChildren();
@@ -676,6 +682,7 @@ $("print-all").addEventListener("click", () => printCards(searchResult().filter(
 
 // ===== Nhập học sinh từ Excel =====
 const HEADERS = ["Tên thánh", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp"];
+const OPTIONAL_HEADERS = ["Khu"]; // cột không bắt buộc
 
 // Chuẩn hóa chữ để so sánh (tiếng Việt có 2 kiểu gõ dấu nên cần normalize)
 const clean = (value) => String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
@@ -708,7 +715,8 @@ function checkRows(rows) {
 
   const key = (s) => same(s.full_name) + "|" + (s.birth_date || "") + "|" + (s.birth_date ? "" : same(s.class_name));
   const seen = new Set(students.map(key));
-  const valid = [], errors = [];
+  const areaCol = header.indexOf(same("Khu"));
+  const valid = [], errors = [], partial = [];
   let duplicates = 0;
 
   rows.slice(1).forEach((row, index) => {
@@ -719,12 +727,15 @@ function checkRows(rows) {
       saint_name: clean(saint),
       full_name: clean(name),
       birth_date: clean(birth) ? toDate(birth) : null, // để trống được, bổ sung sau
+      birth_text: "",
+      area: areaCol >= 0 ? clean(row[areaCol]) : "",
       gender: clean(gender) ? ["Nam", "Nữ"].find((g) => same(g) === same(gender)) : "",
       class_name: clean(className),
     };
     const wrong = [];
     if (!student.full_name) wrong.push("thiếu họ tên");
-    if (clean(birth) && !student.birth_date) wrong.push("ngày sinh sai (hoặc để trống)");
+    // ngày sinh viết chưa đủ (vd ".../10/2019", "37/06/2012"): không bỏ em đi, giữ nguyên chữ để sửa sau
+    if (clean(birth) && !student.birth_date) { student.birth_text = clean(birth); partial.push(`Dòng ${index + 2}: ${student.full_name} (ngày sinh "${clean(birth)}")`); }
     if (student.gender === undefined) wrong.push("giới tính phải là Nam hoặc Nữ (hoặc để trống)");
     if (!student.class_name) wrong.push("thiếu lớp");
 
@@ -735,11 +746,11 @@ function checkRows(rows) {
       valid.push(student);
     }
   });
-  return { valid, errors, duplicates };
+  return { valid, errors, duplicates, partial };
 }
 
 $("template-btn").addEventListener("click", () => {
-  const sheet = XLSX.utils.aoa_to_sheet([HEADERS, ["Giuse", "Học sinh mẫu (xóa dòng này)", "20/03/2015", "Nam", "Lớp mẫu"]]);
+  const sheet = XLSX.utils.aoa_to_sheet([[...HEADERS, ...OPTIONAL_HEADERS], ["Giuse", "Học sinh mẫu (xóa dòng này)", "20/03/2015", "Nam", "Lớp mẫu", "2A"]]);
   sheet["!cols"] = [{ wch: 14 }, { wch: 32 }, { wch: 14 }, { wch: 10 }, { wch: 14 }];
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, "Hoc sinh");
@@ -759,10 +770,12 @@ $("excel-file").addEventListener("change", async (e) => {
     const result = checkRows(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, blankrows: true, raw: true }));
     if (result.fatal) return popup(result.fatal, "red");
 
-    const { valid, errors, duplicates } = result;
-    $("import-errors").replaceChildren(...errors.map((text) => el("li", text)));
+    const { valid, errors, duplicates, partial } = result;
+    $("import-errors").replaceChildren(...errors.map((text) => el("li", text)),
+      ...partial.map((text) => el("li", "Ngày sinh chưa đủ, đã lưu dạng chữ: " + text)));
     if (!valid.length) return popup(`Không có em nào để thêm (lỗi ${errors.length}, trùng ${duplicates})`, "orange");
-    if (!confirm(`Thêm ${valid.length} học sinh?\nBỏ qua: ${errors.length} dòng lỗi, ${duplicates} em đã có.`)) return;
+    if (!confirm(`Thêm ${valid.length} học sinh?\nBỏ qua: ${errors.length} dòng lỗi, ${duplicates} em đã có.` +
+      (partial.length ? `\n${partial.length} em có ngày sinh chưa đủ/sai: lưu dạng chữ, bạn sửa sau bằng nút Sửa.` : ""))) return;
 
     await run(db.from("students").insert(valid));
     await loadStudents();
@@ -1324,32 +1337,109 @@ $("audit-more").addEventListener("click", () => loadAudit(true));
 // ===== Sao lưu đầy đủ và phục hồi =====
 const yes = (v) => (v ? "Có" : "Không");
 
+const BACKUP_PARTS = {
+  full: "sao-luu-day-du", students: "sao-luu-hoc-sinh", attendance: "sao-luu-diem-danh", grades: "sao-luu-diem-giao-ly",
+};
+const BACKUP_VERSION = "2";
+
+// Phần điểm giáo lý của bản sao lưu: danh sách bảng + từng ô điểm (theo mã HS, số cột 1-36)
+async function gradeBackupSheets() {
+  const sheets = await fetchAll(() => db.from("grade_sheets").select("*").order("school_year").order("class_name"), true);
+  const detail = [];
+  for (const sheet of sheets) {
+    const rows = await fetchGradeRows(sheet);
+    rows.sort((x, y) => x.s.code.localeCompare(y.s.code));
+    rows.forEach((row) => [...row.cur.entries()].sort((p, q) => p[0] - q[0]).forEach(([col, value]) =>
+      detail.push([sheet.school_year, sheet.class_name, row.s.code, col, gradeLabel(col), value])));
+  }
+  return { sheets, detail };
+}
+
 $("backup-full").addEventListener("click", async () => {
   if (typeof XLSX === "undefined") return popup("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi tải lại trang", "red");
+  const part = $("backup-part").value;
+  const want = (...names) => part === "full" || names.includes(part);
   await loadStudents();
   await loadMasses(massId());
-  const att = await fetchAll(() => db.from("attendance").select("mass_id, student_id, scanned_at, scanned_by, note"));
+  const book = XLSX.utils.book_new();
+  const counts = [];
+  const add = (name, rows) => { XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name); counts.push([name, rows.length - 1]); };
   const byS = new Map(students.map((s) => [s.id, s]));
   const byM = new Map(masses.map((m) => [m.id, m]));
-  const book = XLSX.utils.book_new();
-  const add = (name, rows) => XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name);
-  add("HocSinh", [["Mã", "Tên thánh", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp", "Đang sinh hoạt", "Ngày vào", "Ngày nghỉ"],
-    ...students.map((s) => [s.code, s.saint_name, s.full_name, s.birth_date ?? "", s.gender, s.class_name, yes(s.active), s.start_date ?? "", s.end_date ?? ""])]);
-  add("Buoi", [["Ngày", "Tên buổi", "Loại", "Kết thúc lúc"],
-    ...masses.map((m) => [m.mass_date, m.title, kindOf(m), m.closed_at ?? ""])]);
-  add("DiemDanh", [["Mã HS", "Ngày", "Tên buổi", "Giờ quét", "Người quét", "Ghi chú"],
-    ...att.filter((r) => byS.has(r.student_id) && byM.has(r.mass_id)).map((r) =>
-      [byS.get(r.student_id).code, byM.get(r.mass_id).mass_date, byM.get(r.mass_id).title, r.scanned_at, r.scanned_by, r.note])]);
-  if (role === "admin") { // chỉ Admin: danh sách tài khoản (không có mật khẩu, vì mật khẩu không bao giờ lấy ra được) và nhật ký
+  add("HocSinh", [["Mã", "Tên thánh", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp", "Đang sinh hoạt", "Ngày vào", "Ngày nghỉ", "Khu", "Ngày sinh (ghi chú)"],
+    ...students.map((s) => [s.code, s.saint_name, s.full_name, s.birth_date ?? "", s.gender, s.class_name, yes(s.active), s.start_date ?? "", s.end_date ?? "", s.area ?? "", s.birth_text ?? ""])]);
+  if (want("attendance")) {
+    const att = await fetchAll(() => db.from("attendance").select("mass_id, student_id, scanned_at, scanned_by, note"));
+    add("Buoi", [["Ngày", "Tên buổi", "Loại", "Kết thúc lúc"],
+      ...masses.map((m) => [m.mass_date, m.title, kindOf(m), m.closed_at ?? ""])]);
+    add("DiemDanh", [["Mã HS", "Ngày", "Tên buổi", "Giờ quét", "Người quét", "Ghi chú"],
+      ...att.filter((r) => byS.has(r.student_id) && byM.has(r.mass_id)).map((r) =>
+        [byS.get(r.student_id).code, byM.get(r.mass_id).mass_date, byM.get(r.mass_id).title, r.scanned_at, r.scanned_by, r.note])]);
+  }
+  if (want("grades") && (role === "admin" || role === "editor")) {
+    const { sheets, detail } = await gradeBackupSheets();
+    add("BangDiem", [["Năm học", "Lớp", "Đã khóa lúc"], ...sheets.map((x) => [x.school_year, x.class_name, x.locked_at ?? ""])]);
+    add("DiemChiTiet", [["Năm học", "Lớp", "Mã HS", "Cột", "Tên cột", "Điểm"], ...detail]);
+    if (role === "admin") {
+      const hist = await run(db.from("grade_history").select("*").order("id", { ascending: false }).limit(5000)).catch(() => []);
+      add("LichSuDiem", [["Lúc", "Email", "Loại", "Bảng", "Mã HS", "Cột", "Giá trị cũ", "Giá trị mới", "Ghi chú"],
+        ...hist.map((h) => [h.at, h.email, h.kind, h.sheet_id, byS.get(h.student_id)?.code ?? "", h.col ?? "", h.old_value ?? "", h.new_value ?? "", h.note ?? ""])]);
+    }
+  }
+  if (part === "full" && role === "admin") { // chỉ Admin: danh sách tài khoản (không có mật khẩu, vì mật khẩu không bao giờ lấy ra được) và nhật ký
     const accounts = await run(db.rpc("list_accounts"));
     add("TaiKhoan", [["Email", "Quyền"], ...accounts.map((a) => [a.email, a.role ?? ""])]);
     const log = await run(db.from("audit_log").select("*").order("id", { ascending: false }).limit(2000)).catch(() => []);
     add("NhatKy", [["Lúc", "Email", "Thao tác", "Bảng", "Mã dòng", "Chi tiết"],
       ...log.map((r) => [r.at, r.email, r.action, r.table_name, r.row_id, JSON.stringify(r.detail)])]);
   }
-  XLSX.writeFile(book, `sao-luu-day-du-${today()}.xlsx`);
-  popup("Đã tạo file sao lưu. Hãy cất ở nơi an toàn, file có tên thiếu nhi.", "green");
+  // Sheet kiểm tra toàn vẹn: số dòng từng sheet, để khi phục hồi phát hiện file bị cắt hoặc sửa thiếu
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ["Mục", "Giá trị"], ["Ứng dụng", "Điểm danh Giáo xứ Hòa Giang"], ["Phiên bản sao lưu", BACKUP_VERSION],
+    ["Loại sao lưu", part], ["Xuất lúc", new Date().toISOString()], ...counts.map(([n, c]) => ["Số dòng " + n, c])]), "ThongTin");
+  XLSX.writeFile(book, `${BACKUP_PARTS[part]}-${today()}.xlsx`);
+  popup("Đã tạo file sao lưu. Hãy cất ở nơi an toàn trên máy cá nhân, file có tên thiếu nhi, không gửi vào nhóm chat hay đưa lên GitHub.", "green");
 });
+
+// Phục hồi điểm giáo lý (chỉ Admin): thêm ô còn thiếu, ô đã có điểm khác thì GIỮ NGUYÊN, bảng đã khóa thì bỏ qua
+async function restoreGrades(rows) {
+  if (!rows.length) return "";
+  if (role !== "admin") return "\n- Điểm giáo lý: bỏ qua (chỉ Admin được phục hồi điểm)";
+  const groups = new Map();
+  let invalid = 0;
+  for (const [year, cls, code, col, , value] of rows) {
+    const c = Number(col), v = Number(value);
+    if (!/^\d{4}-\d{4}$/.test(clean(year)) || !clean(cls) || !clean(code) || !Number.isInteger(c) || c < 1 || c > GRADE_COLS || !(v >= 0 && v <= 10)) { invalid++; continue; }
+    const key = clean(year) + "|" + clean(cls);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ code: clean(code).toUpperCase(), c, v });
+  }
+  let added = 0, kept = 0, missingStudent = 0, locked = 0, created = 0;
+  for (const [key, list] of groups) {
+    const [year, cls] = key.split("|");
+    let sheets = await fetchAll(() => db.from("grade_sheets").select("*"), true);
+    let sheet = sheets.find((x) => x.school_year === year && x.class_name === cls);
+    if (!sheet) { await run(db.rpc("create_grade_sheet", { p_year: year, p_class: cls })); created++; sheets = await fetchAll(() => db.from("grade_sheets").select("*"), true); sheet = sheets.find((x) => x.school_year === year && x.class_name === cls); }
+    if (sheet.locked_at) { locked += list.length; continue; }
+    const rowsNow = await fetchGradeRows(sheet);
+    const byCode = new Map(rowsNow.map((r) => [r.s.code, r]));
+    const insert = [];
+    for (const { code, c, v } of list) {
+      const row = byCode.get(code);
+      if (!row) { missingStudent++; continue; }
+      if (row.cur.has(c)) { if (row.cur.get(c) !== v) kept++; continue; }
+      insert.push({ record_id: row.rec.id, col: c, value: v });
+      row.cur.set(c, v);
+    }
+    for (let i = 0; i < insert.length; i += 200) await run(db.from("grade_scores").insert(insert.slice(i, i + 200)));
+    added += insert.length;
+  }
+  return `\n- Điểm giáo lý thêm: ${added} ô (tạo ${created} bảng mới)` +
+    (kept ? `\n- Điểm đang có khác file, giữ nguyên: ${kept} ô` : "") +
+    (locked ? `\n- Bảng đã khóa, bỏ qua: ${locked} ô` : "") +
+    (missingStudent ? `\n- Không thấy học sinh trong bảng điểm (hãy bấm "Thêm HS mới"): ${missingStudent} ô` : "") +
+    (invalid ? `\n- Dòng điểm không hợp lệ, bỏ qua: ${invalid}` : "");
+}
 
 // Phục hồi: chỉ THÊM phần còn thiếu, so theo mã học sinh và theo (ngày + tên buổi); không xóa, không ghi đè
 $("restore-file").addEventListener("change", async (e) => {
@@ -1359,22 +1449,35 @@ $("restore-file").addEventListener("change", async (e) => {
   input.disabled = true;
   try {
     const book = XLSX.read(await file.arrayBuffer(), { raw: true });
-    const sheet = (name) => {
-      if (!book.Sheets[name]) throw new Error(`File không có sheet "${name}". Hãy chọn đúng file "Sao lưu đầy đủ".`);
-      return XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, blankrows: false, raw: true }).slice(1);
-    };
+    const read = (name) => (book.Sheets[name] ? XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, blankrows: false, raw: true }).slice(1) : null);
+    const sheet = (name) => read(name) ?? []; // sao lưu theo nhóm có thể thiếu một số sheet
+    if (!read("HocSinh") && !read("DiemChiTiet")) throw new Error('File không phải file sao lưu của web (không có sheet "HocSinh"). Hãy chọn đúng file.');
+    // Kiểm tra toàn vẹn: số dòng thực tế phải khớp số dòng ghi lúc sao lưu
+    const info = read("ThongTin");
+    let integrity = "KHÔNG CÓ thông tin kiểm tra (file sao lưu cũ), hãy tự kiểm tra file";
+    if (info) {
+      const bad = [];
+      info.forEach(([k, v]) => {
+        const m = /^Số dòng (\w+)$/.exec(clean(k));
+        if (m && read(m[1]) && read(m[1]).length !== Number(v)) bad.push(`${m[1]}: file ghi ${v} dòng, thực tế ${read(m[1]).length}`);
+        if (m && !read(m[1])) bad.push(`${m[1]}: thiếu sheet`);
+      });
+      if (bad.length) throw new Error("File sao lưu bị thiếu hoặc bị sửa, KHÔNG phục hồi: " + bad.join("; "));
+      integrity = "Đã kiểm tra: số dòng các sheet khớp với lúc sao lưu";
+    }
     const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(clean(v)) ? clean(v) : null);
     await loadStudents();
     await loadMasses(massId());
 
     const haveCode = new Set(students.map((s) => s.code));
     const newStudents = [];
-    for (const [code, saint, name, birth, gender, cls, active, start, end] of sheet("HocSinh")) {
+    for (const [code, saint, name, birth, gender, cls, active, start, end, area, btext] of sheet("HocSinh")) {
       const c = clean(code).toUpperCase();
       if (!c || !clean(name) || haveCode.has(c)) continue;
       haveCode.add(c);
       newStudents.push({ code: c, saint_name: clean(saint), full_name: clean(name), birth_date: date(birth), gender: ["Nam", "Nữ"].includes(clean(gender)) ? clean(gender) : "",
-        class_name: clean(cls), active: clean(active) !== "Không", start_date: date(start), end_date: date(end) });
+        class_name: clean(cls), active: clean(active) !== "Không", start_date: date(start), end_date: date(end),
+        area: clean(area), birth_text: clean(btext) });
     }
     const mKey = (d, t) => d + "|" + same(t);
     const haveMass = new Set(masses.map((m) => mKey(m.mass_date, m.title)));
@@ -1385,7 +1488,8 @@ $("restore-file").addEventListener("change", async (e) => {
       newMasses.push({ mass_date: date(d), title: clean(title), kind: KIND_WORDS[plain(clean(kind))] || "Lễ", closed_at: clean(closed) || null });
     }
     const attRows = sheet("DiemDanh");
-    if (!confirm(`Sẽ thêm: ${newStudents.length} học sinh, ${newMasses.length} buổi. File có ${attRows.length} lượt điểm danh (lượt đã có sẽ được bỏ qua).\nKhông xóa hay ghi đè gì. Tiếp tục?`)) return;
+    const gradeRows = sheet("DiemChiTiet");
+    if (!confirm(`Sẽ thêm: ${newStudents.length} học sinh, ${newMasses.length} buổi. File có ${attRows.length} lượt điểm danh và ${gradeRows.length} ô điểm giáo lý (cái đã có sẽ được bỏ qua).\n${integrity}.\nKhông xóa hay ghi đè gì. Tiếp tục?`)) return;
 
     for (let i = 0; i < newStudents.length; i += 100) await run(db.from("students").insert(newStudents.slice(i, i + 100)));
     for (let i = 0; i < newMasses.length; i += 100) await run(db.from("masses").insert(newMasses.slice(i, i + 100)));
@@ -1407,7 +1511,11 @@ $("restore-file").addEventListener("change", async (e) => {
     await db.rpc("fix_student_sequence"); // để mã HS mới tiếp nối sau mã lớn nhất
     await loadStudents();
     await loadMasses(massId());
-    popup(`Đã thêm ${newStudents.length} học sinh, ${newMasses.length} buổi, ${add.length} lượt điểm danh` + (skipped ? ` (bỏ qua ${skipped} dòng thiếu học sinh/buổi)` : ""), "green");
+    const gradeReport = await restoreGrades(gradeRows);
+    const report = `BÁO CÁO PHỤC HỒI\n- Học sinh thêm: ${newStudents.length}\n- Buổi thêm: ${newMasses.length}\n- Lượt điểm danh thêm: ${add.length}` +
+      (skipped ? ` (bỏ qua ${skipped} dòng thiếu học sinh/buổi)` : "") + gradeReport + `\n- ${integrity}`;
+    alert(report);
+    popup(`Đã phục hồi xong: +${newStudents.length} học sinh, +${newMasses.length} buổi, +${add.length} lượt điểm danh`, "green");
   } catch (error) {
     popup("Không phục hồi được: " + error.message, "red");
   } finally {

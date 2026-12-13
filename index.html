@@ -121,6 +121,7 @@
           <label>Tên thánh <input id="saint"></label>
           <label>Họ và tên <input id="name" required></label>
           <label>Ngày sinh <input id="birth" type="date"></label>
+          <label>Ngày sinh chưa đủ (ghi chữ, vd .../10/2019) <input id="birth-text" placeholder="Chỉ dùng khi chưa biết đủ ngày"></label>
           <label>Giới tính
             <select id="gender">
               <option value="">-- Chưa có --</option>
@@ -129,6 +130,7 @@
             </select>
           </label>
           <label>Lớp giáo lý <input id="class" required></label>
+          <label>Khu <input id="area" placeholder="Ví dụ: 2A"></label>
           <label>Ngày vào sinh hoạt <input id="start-date" type="date"></label>
           <p class="muted">Để trống thì tính từ hôm nay. Các buổi trước ngày này không bị tính vắng.</p>
           <button id="save-btn">Thêm và tạo mã</button>
@@ -225,7 +227,7 @@
         <p class="muted">Tạo tài khoản mới ở Supabase (Authentication → Users → Add user), rồi quay lại đây chọn quyền.</p>
         <ul id="account-list" class="rows"></ul>
         <h2 class="gap">Phục hồi từ file sao lưu</h2>
-        <p class="muted">Chọn file "Sao lưu đầy đủ" (.xlsx). Chỉ <b>thêm</b> những gì còn thiếu (học sinh theo mã, buổi theo ngày và tên, điểm danh), không xóa và không ghi đè dữ liệu đang có.</p>
+        <p class="muted">Chọn file sao lưu (.xlsx) do web tạo. Web kiểm tra file có đủ dòng không, hỏi xác nhận, rồi chỉ <b>thêm</b> những gì còn thiếu (học sinh theo mã, buổi theo ngày và tên, điểm danh, điểm giáo lý), không xóa và không ghi đè dữ liệu đang có. Cuối cùng hiện báo cáo kết quả.</p>
         <label>Chọn file sao lưu <input id="restore-file" type="file" accept=".xlsx"></label>
         <h2 class="gap">Nhật ký thao tác</h2>
         <p class="muted">Do database tự ghi, không sửa hay xóa được từ web. Mới nhất xếp trên.</p>
@@ -257,7 +259,15 @@
         <h2 class="gap">Khác</h2>
         <button id="export-stats" class="ghost need-edit">Xuất Excel thống kê</button>
         <button id="backup" class="ghost need-edit">Sao lưu toàn bộ lượt điểm danh (CSV)</button>
-        <button id="backup-full" class="ghost need-edit">Sao lưu đầy đủ (Excel nhiều sheet)</button>
+        <label class="need-edit">Nhóm dữ liệu sao lưu
+          <select id="backup-part">
+            <option value="full">Đầy đủ (tất cả)</option>
+            <option value="students">Chỉ danh sách học sinh</option>
+            <option value="attendance">Học sinh + buổi + điểm danh</option>
+            <option value="grades">Học sinh + điểm giáo lý</option>
+          </select>
+        </label>
+        <button id="backup-full" class="ghost need-edit">Tạo file sao lưu (Excel nhiều sheet)</button>
         <ul id="stats-list" class="rows"></ul>
       </section>
     </main>
