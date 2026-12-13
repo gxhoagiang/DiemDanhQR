@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
   <div id="popup" role="status"></div>
@@ -52,6 +52,8 @@
       <strong class="brand"><span class="logo">✓</span>Điểm danh đi lễ</strong>
       <span class="head-buttons"><button id="password-btn" class="ghost">Đổi mật khẩu</button><span id="role-name"></span><button id="logout" class="ghost">Đăng xuất</button></span>
     </header>
+
+    <div id="holiday-warning" class="warn-bar" hidden><span id="holiday-warning-text"></span> <button id="holiday-retry" class="ghost">Thử lại</button></div>
 
     <nav>
       <button data-tab="scan" class="active need-edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></svg><span>Quét thẻ</span></button>
@@ -306,6 +308,7 @@
     <button id="detail-print" class="need-edit">In thẻ</button>
     <button id="detail-edit" class="ghost need-edit">Sửa thông tin</button>
     <button id="detail-toggle" class="ghost need-edit"></button>
+    <button id="detail-qr" class="ghost need-admin"></button>
     <button id="detail-delete" class="danger need-admin">Xóa học sinh</button>
     <button id="detail-close" class="ghost">Đóng</button>
   </dialog>
@@ -369,6 +372,6 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

@@ -180,14 +180,43 @@ $("logout").addEventListener("click", async () => {
   location.reload();
 });
 
+// Trạng thái ngày nghỉ: "ok" tải được | "missing" chưa chạy nang_cap_6.sql (bảng chưa có, coi như chưa có kỳ nghỉ nào)
+// | "error" lỗi mạng/quyền/khác: KHÔNG biết có ngày nghỉ hay không, nên khóa điểm danh, thống kê, báo cáo (giữ danh sách cũ, không xóa gì).
+let holidaysState = "unknown";
+const holidaysReady = () => holidaysState === "ok" || holidaysState === "missing";
+
 async function loadHolidays() {
   try {
     holidays = await fetchAll(() => db.from("holidays").select("*").order("start_date"), true);
+    holidaysState = "ok";
   } catch (error) {
-    holidays = []; // chưa chạy nang_cap_6.sql thì web vẫn dùng được như cũ
-    console.warn("Chưa có bảng ngày nghỉ:", error.message);
+    const missing = error.code === "PGRST205" || error.code === "42P01" || /could not find the table|does not exist/i.test(error.message || "");
+    if (missing) { holidays = []; holidaysState = "missing"; }
+    else holidaysState = "error";
+    console.warn("Không tải được ngày nghỉ:", error.code, error.message);
   }
+  renderHolidayBanner();
 }
+
+async function ensureHolidays() {
+  if (!holidaysReady()) await loadHolidays();
+  return holidaysReady();
+}
+
+function renderHolidayBanner() {
+  const bar = $("holiday-warning");
+  if (!bar) return;
+  bar.hidden = holidaysState === "ok" || holidaysState === "unknown";
+  $("holiday-warning-text").textContent = holidaysState === "error"
+    ? "Chưa tải được danh sách ngày nghỉ. Điểm danh, thống kê và báo cáo tạm khóa để tránh sai số."
+    : "Chưa cài bản ngày nghỉ trong Supabase (chạy nang_cap_6.sql). Hiện chưa có ngày nghỉ nào.";
+  $("holiday-retry").hidden = holidaysState !== "error";
+}
+
+$("holiday-retry").addEventListener("click", async () => {
+  await loadHolidays();
+  if (holidaysReady()) { await loadMasses(massId()); popup("Đã tải lại ngày nghỉ", "green"); }
+});
 
 // ===== 3. Buổi lễ =====
 async function loadMasses(selectId) {
@@ -240,6 +269,7 @@ $("mass-form").addEventListener("submit", async (e) => {
   const info = { mass_date: $("mass-date").value, title: $("mass-title").value.trim(), kind: $("mass-kind").value };
   if (!info.title) return popup("Hãy nhập tên buổi lễ", "orange");
   const edited = editingMass;
+  if (!(await ensureHolidays())) return popup("Chưa tải được danh sách ngày nghỉ nên chưa lưu buổi được. Bấm Thử lại.", "red");
   const hol = holidayOn(info.mass_date);
   if (hol) {
     if (role !== "admin") return popup(`Ngày ${showDate(info.mass_date)} là ngày nghỉ toàn bộ (${hol.title}), không tạo buổi`, "orange");
@@ -325,6 +355,7 @@ async function markPresent(student, note = "") {
   const id = massId();
   const mass = masses.find((m) => m.id === id);
   if (!mass) return popup("Hãy chọn hoặc tạo buổi lễ trước", "orange");
+  if (!holidaysReady()) { loadHolidays(); return popup("Chưa tải được danh sách ngày nghỉ nên chưa điểm danh được. Bấm Thử lại ở thanh cảnh báo.", "red"); }
   const hol = holidayOn(mass.mass_date);
   if (hol) return popup(`Ngày ${showDate(mass.mass_date)} là ngày nghỉ toàn bộ (${hol.title}), không điểm danh`, "orange");
   if (mass.mass_date > today()) return popup("Buổi này chưa diễn ra, chưa điểm danh được", "orange");
@@ -356,6 +387,7 @@ async function onScan(text) {
   }
   if (!student) return popup("Mã không có trong danh sách: " + code, "red");
   if (!student.active) return popup(fullName(student) + " đã ngưng sinh hoạt", "orange");
+  if (student.qr_enabled === false) return popup(`Thẻ QR của ${fullName(student)} đã bị vô hiệu hóa (mất thẻ?). Hãy điểm danh tay và ghi lý do`, "red");
   const only = $("class-filter").value;
   if (only && student.class_name !== only)
     return popup(`${fullName(student)} thuộc ${student.class_name}, không phải ${only}`, "orange");
@@ -661,7 +693,9 @@ async function openDetail(s) {
     "Giới tính: " + (s.gender || "(chưa có)"),
     "Lớp: " + (s.class_name || "(chưa có)"),
     "Khu: " + (s.area || "(chưa có)"),
+    "Thẻ QR: " + (s.qr_enabled === false ? "ĐÃ VÔ HIỆU HÓA" : "đang dùng được"),
   ].join(" · ");
+  $("detail-qr").textContent = s.qr_enabled === false ? "Bật lại thẻ QR" : "Vô hiệu hóa thẻ QR";
   $("detail-toggle").textContent = s.active ? "Ngưng sinh hoạt" : "Cho sinh hoạt lại";
   $("detail-history").replaceChildren();
   $("detail").showModal();
@@ -681,6 +715,19 @@ async function openDetail(s) {
 }
 
 $("detail-close").addEventListener("click", () => $("detail").close());
+
+// Admin vô hiệu hóa thẻ QR (mất thẻ): mã HS và thẻ khác không đổi; quét thẻ này bị từ chối, vẫn điểm danh tay được (có ghi chú)
+$("detail-qr").addEventListener("click", async () => {
+  const off = current.qr_enabled !== false;
+  if (!confirm(off
+    ? `Vô hiệu hóa thẻ QR của ${fullName(current)} (${current.code})?\nThẻ cũ sẽ không quét được nữa. Em vẫn điểm danh tay được. Có thể bật lại bất cứ lúc nào.`
+    : `Bật lại thẻ QR của ${fullName(current)} (${current.code})?`)) return;
+  await run(db.from("students").update({ qr_enabled: !off }).eq("id", current.id));
+  $("detail").close();
+  await loadStudents();
+  renderAttendance();
+  popup(off ? "Đã vô hiệu hóa thẻ QR" : "Đã bật lại thẻ QR", "green");
+});
 
 $("detail-toggle").addEventListener("click", async () => {
   // Ngưng sinh hoạt thì ghi ngày nghỉ (các buổi sau đó không tính vắng); cho sinh hoạt lại thì xóa ngày nghỉ
@@ -1033,6 +1080,12 @@ let statsRun = 0; // đánh số mỗi lần tải để bỏ kết quả cũ kh
 
 async function loadStats() {
   const run_ = ++statsRun;
+  if (!(await ensureHolidays())) {
+    $("stats-summary").textContent = "Chưa tải được ngày nghỉ nên chưa tính thống kê (tránh tính sai). Bấm Thử lại ở thanh cảnh báo.";
+    $("stats-list").replaceChildren();
+    $("streak-box").hidden = true;
+    return;
+  }
   await loadStudents();
   fillClasses($("stats-class"));
   const month = $("month").value;
@@ -1136,6 +1189,7 @@ function weekKey(iso) {
 async function buildReport() {
   const month = $("month").value;
   if (!month) { popup("Hãy chọn tháng", "orange"); return null; }
+  if (!(await ensureHolidays())) { popup("Chưa tải được ngày nghỉ nên chưa xuất báo cáo (tránh sai số). Bấm Thử lại.", "red"); return null; }
   await loadStudents();
   const monthMasses = masses.filter((m) => m.mass_date.startsWith(month));
   const inMonth = monthMasses.filter(countable); // ngày nghỉ toàn bộ không vào báo cáo
@@ -1371,7 +1425,8 @@ const yes = (v) => (v ? "Có" : "Không");
 const BACKUP_PARTS = {
   full: "sao-luu-day-du", students: "sao-luu-hoc-sinh", attendance: "sao-luu-diem-danh", grades: "sao-luu-diem-giao-ly",
 };
-const BACKUP_VERSION = "2";
+const BACKUP_VERSION = "3";   // 3: thêm CauHinh, phiên bản schema, dấu HOAN_TAT, không cắt lịch sử (vẫn đọc được bản 2)
+const SCHEMA_VERSION = "nang_cap_6";
 
 // Phần điểm giáo lý của bản sao lưu: danh sách bảng + từng ô điểm (theo mã HS, số cột 1-36)
 async function gradeBackupSheets() {
@@ -1386,9 +1441,11 @@ async function gradeBackupSheets() {
   return { sheets, detail };
 }
 
-$("backup-full").addEventListener("click", async () => {
-  if (typeof XLSX === "undefined") return popup("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi tải lại trang", "red");
-  const part = $("backup-part").value;
+// Tạo file sao lưu. Lỗi ở BẤT KỲ bước nào thì hủy cả việc, KHÔNG tạo file thiếu (trước đây lỗi lịch sử/nhật ký bị nuốt).
+async function exportBackup(part, quiet = false) {
+  if (typeof XLSX === "undefined") throw new Error("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi tải lại trang");
+  await loadHolidays();
+  if (!holidaysReady()) throw new Error("Chưa tải được danh sách ngày nghỉ");
   const want = (...names) => part === "full" || names.includes(part);
   await loadStudents();
   await loadMasses(massId());
@@ -1397,8 +1454,8 @@ $("backup-full").addEventListener("click", async () => {
   const add = (name, rows) => { XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name); counts.push([name, rows.length - 1]); };
   const byS = new Map(students.map((s) => [s.id, s]));
   const byM = new Map(masses.map((m) => [m.id, m]));
-  add("HocSinh", [["Mã", "Tên thánh", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp", "Đang sinh hoạt", "Ngày vào", "Ngày nghỉ", "Khu", "Ngày sinh (ghi chú)"],
-    ...students.map((s) => [s.code, s.saint_name, s.full_name, s.birth_date ?? "", s.gender, s.class_name, yes(s.active), s.start_date ?? "", s.end_date ?? "", s.area ?? "", s.birth_text ?? ""])]);
+  add("HocSinh", [["Mã", "Tên thánh", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp", "Đang sinh hoạt", "Ngày vào", "Ngày nghỉ", "Khu", "Ngày sinh (ghi chú)", "Thẻ QR"],
+    ...students.map((s) => [s.code, s.saint_name, s.full_name, s.birth_date ?? "", s.gender, s.class_name, yes(s.active), s.start_date ?? "", s.end_date ?? "", s.area ?? "", s.birth_text ?? "", s.qr_enabled === false ? "Tắt" : "Bật"])]);
   if (want("attendance")) {
     const att = await fetchAll(() => db.from("attendance").select("mass_id, student_id, scanned_at, scanned_by, note"));
     add("Buoi", [["Ngày", "Tên buổi", "Loại", "Kết thúc lúc"],
@@ -1416,7 +1473,7 @@ $("backup-full").addEventListener("click", async () => {
     add("BangDiem", [["Năm học", "Lớp", "Đã khóa lúc"], ...sheets.map((x) => [x.school_year, x.class_name, x.locked_at ?? ""])]);
     add("DiemChiTiet", [["Năm học", "Lớp", "Mã HS", "Cột", "Tên cột", "Điểm"], ...detail]);
     if (role === "admin") {
-      const hist = await run(db.from("grade_history").select("*").order("id", { ascending: false }).limit(5000)).catch(() => []);
+      const hist = await fetchAll(() => db.from("grade_history").select("*").order("id", { ascending: false }), true); // lấy đủ, không cắt
       add("LichSuDiem", [["Lúc", "Email", "Loại", "Bảng", "Mã HS", "Cột", "Giá trị cũ", "Giá trị mới", "Ghi chú"],
         ...hist.map((h) => [h.at, h.email, h.kind, h.sheet_id, byS.get(h.student_id)?.code ?? "", h.col ?? "", h.old_value ?? "", h.new_value ?? "", h.note ?? ""])]);
     }
@@ -1424,16 +1481,27 @@ $("backup-full").addEventListener("click", async () => {
   if (part === "full" && role === "admin") { // chỉ Admin: danh sách tài khoản (không có mật khẩu, vì mật khẩu không bao giờ lấy ra được) và nhật ký
     const accounts = await run(db.rpc("list_accounts"));
     add("TaiKhoan", [["Email", "Quyền"], ...accounts.map((a) => [a.email, a.role ?? ""])]);
-    const log = await run(db.from("audit_log").select("*").order("id", { ascending: false }).limit(2000)).catch(() => []);
+    const log = await fetchAll(() => db.from("audit_log").select("*").order("id", { ascending: false }), true); // lấy đủ, không cắt
     add("NhatKy", [["Lúc", "Email", "Thao tác", "Bảng", "Mã dòng", "Chi tiết"],
       ...log.map((r) => [r.at, r.email, r.action, r.table_name, r.row_id, JSON.stringify(r.detail)])]);
   }
-  // Sheet kiểm tra toàn vẹn: số dòng từng sheet, để khi phục hồi phát hiện file bị cắt hoặc sửa thiếu
+  if (part === "full") { // cấu hình hệ thống (chỉ để lưu giữ; phục hồi KHÔNG tự đặt lại cấu hình, Admin tự bật lại nếu cần)
+    const settings = await run(db.from("app_settings").select("*")).catch(() => []); // bảng chưa có thì coi như không có cấu hình
+    add("CauHinh", [["Khóa", "Giá trị"], ...settings.map((x) => [x.key, x.value])]);
+  }
+  // Sheet kiểm tra toàn vẹn: số dòng từng sheet, phiên bản, và dấu HOAN_TAT ở dòng cuối (file dang dở sẽ không có dấu này)
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
     ["Mục", "Giá trị"], ["Ứng dụng", "Điểm danh Giáo xứ Hòa Giang"], ["Phiên bản sao lưu", BACKUP_VERSION],
-    ["Loại sao lưu", part], ["Xuất lúc", new Date().toISOString()], ...counts.map(([n, c]) => ["Số dòng " + n, c])]), "ThongTin");
+    ["Phiên bản schema", SCHEMA_VERSION], ["Loại sao lưu", part], ["Xuất lúc", new Date().toISOString()],
+    ["Danh sách sheet", counts.map(([n]) => n).join(", ")], ...counts.map(([n, c]) => ["Số dòng " + n, c]),
+    ["Trạng thái", "HOAN_TAT"]]), "ThongTin");
   XLSX.writeFile(book, `${BACKUP_PARTS[part]}-${today()}.xlsx`);
-  popup("Đã tạo file sao lưu. Hãy cất ở nơi an toàn trên máy cá nhân, file có tên thiếu nhi, không gửi vào nhóm chat hay đưa lên GitHub.", "green");
+  popup(quiet ? "Đã tự tạo file sao lưu hiện tại (trước khi phục hồi)." : "Đã tạo file sao lưu. Hãy cất ở nơi an toàn trên máy cá nhân, file có tên thiếu nhi, không gửi vào nhóm chat hay đưa lên GitHub.", "green");
+}
+
+$("backup-full").addEventListener("click", async () => {
+  try { await exportBackup($("backup-part").value); }
+  catch (error) { popup("Sao lưu bị hủy, KHÔNG tạo file: " + error.message, "red"); }
 });
 
 // Phục hồi điểm giáo lý (chỉ Admin): thêm ô còn thiếu, ô đã có điểm khác thì GIỮ NGUYÊN, bảng đã khóa thì bỏ qua
@@ -1492,6 +1560,10 @@ $("restore-file").addEventListener("change", async (e) => {
     let integrity = "KHÔNG CÓ thông tin kiểm tra (file sao lưu cũ), hãy tự kiểm tra file";
     if (info) {
       const bad = [];
+      const field = (k) => clean((info.find((r) => clean(r[0]) === k) || [])[1]);
+      const ver = Number(field("Phiên bản sao lưu"));
+      if (ver > Number(BACKUP_VERSION)) throw new Error(`File sao lưu phiên bản ${ver} mới hơn web này (${BACKUP_VERSION}). Hãy cập nhật web trước.`);
+      if (ver >= 3 && field("Trạng thái") !== "HOAN_TAT") throw new Error("File sao lưu chưa hoàn tất hoặc bị cắt (thiếu dấu HOAN_TAT), KHÔNG phục hồi");
       info.forEach(([k, v]) => {
         const m = /^Số dòng (\w+)$/.exec(clean(k));
         if (m && read(m[1]) && read(m[1]).length !== Number(v)) bad.push(`${m[1]}: file ghi ${v} dòng, thực tế ${read(m[1]).length}`);
@@ -1501,18 +1573,27 @@ $("restore-file").addEventListener("change", async (e) => {
       integrity = "Đã kiểm tra: số dòng các sheet khớp với lúc sao lưu";
     }
     const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(clean(v)) ? clean(v) : null);
+    // Kiểm tra cấu trúc (tiêu đề cột) trước khi đụng tới database
+    const head = (name) => (book.Sheets[name] ? (XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, blankrows: false, raw: true })[0] || []).map(clean) : null);
+    const expect = { HocSinh: ["Mã", "Tên thánh", "Họ và tên"], Buoi: ["Ngày", "Tên buổi", "Loại"], DiemDanh: ["Mã HS", "Ngày", "Tên buổi"], NgayNghi: ["Từ ngày", "Đến ngày", "Tên kỳ nghỉ"] };
+    for (const [name, cols] of Object.entries(expect)) {
+      const h = head(name);
+      if (h && cols.some((c, i) => h[i] !== c)) throw new Error(`Sheet ${name} sai cấu trúc cột (cần: ${cols.join(", ")}), KHÔNG phục hồi`);
+    }
     await loadStudents();
+    await loadHolidays();
+    if (!holidaysReady()) throw new Error("Chưa tải được danh sách ngày nghỉ, chưa phục hồi được");
     await loadMasses(massId());
 
     const haveCode = new Set(students.map((s) => s.code));
     const newStudents = [];
-    for (const [code, saint, name, birth, gender, cls, active, start, end, area, btext] of sheet("HocSinh")) {
+    for (const [code, saint, name, birth, gender, cls, active, start, end, area, btext, qr] of sheet("HocSinh")) {
       const c = clean(code).toUpperCase();
       if (!c || !clean(name) || haveCode.has(c)) continue;
       haveCode.add(c);
       newStudents.push({ code: c, saint_name: clean(saint), full_name: clean(name), birth_date: date(birth), gender: ["Nam", "Nữ"].includes(clean(gender)) ? clean(gender) : "",
         class_name: clean(cls), active: clean(active) !== "Không", start_date: date(start), end_date: date(end),
-        area: clean(area), birth_text: clean(btext) });
+        area: clean(area), birth_text: clean(btext), qr_enabled: clean(qr) !== "Tắt" });
     }
     const mKey = (d, t) => d + "|" + same(t);
     const haveMass = new Set(masses.map((m) => mKey(m.mass_date, m.title)));
@@ -1524,7 +1605,8 @@ $("restore-file").addEventListener("change", async (e) => {
     }
     const attRows = sheet("DiemDanh");
     const gradeRows = sheet("DiemChiTiet");
-    if (!confirm(`Sẽ thêm: ${newStudents.length} học sinh, ${newMasses.length} buổi. File có ${attRows.length} lượt điểm danh và ${gradeRows.length} ô điểm giáo lý (cái đã có sẽ được bỏ qua).\n${integrity}.\nKhông xóa hay ghi đè gì. Tiếp tục?`)) return;
+    if (!confirm(`Sẽ thêm: ${newStudents.length} học sinh, ${newMasses.length} buổi. File có ${attRows.length} lượt điểm danh và ${gradeRows.length} ô điểm giáo lý (cái đã có sẽ được bỏ qua).\n${integrity}.\nKhông xóa hay ghi đè gì.\nTrước khi phục hồi, web sẽ TỰ tải một file sao lưu hiện tại để bạn quay lại được. Tiếp tục?`)) return;
+    await exportBackup("full", true); // lỗi ở đây thì dừng, chưa phục hồi gì
 
     // Phục hồi cốt lõi trong MỘT giao dịch: lỗi giữa chừng thì không thêm gì cả (không bị nửa vời)
     const attPayload = [];

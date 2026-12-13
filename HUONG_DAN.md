@@ -161,6 +161,8 @@ Cái mới:
 | - | `hoan_tac_nang_cap_4.sql` | Chỉ khi cần bỏ phần điểm (XÓA HẾT điểm đã nhập) |
 | 7 | `nang_cap_5.sql` | v11: vá bảo mật, thêm cột Khu và ngày sinh chưa đủ |
 | 8 | `nang_cap_6.sql` | v12: ngày nghỉ, quyền Editor, xóa buổi/chuyển lớp/phục hồi theo giao dịch |
+| 9 | `nang_cap_7.sql` | v14: database tự kiểm khi điểm danh, vô hiệu hóa thẻ QR |
+| - | `hoan_tac_nang_cap_7.sql` | Chỉ khi cần quay lại trước v14 (không xóa dữ liệu) |
 | - | `hoan_tac_nang_cap_6.sql` | Chỉ khi cần quay lại trước v12 (xóa bảng ngày nghỉ, KHÔNG xóa học sinh/buổi/điểm danh) |
 | - | `hoan_tac_nang_cap_5.sql` | Chỉ khi cần quay lại trước v11 (không xóa dữ liệu) |
 
@@ -254,3 +256,34 @@ Nếu chỉ đưa web lên mà chưa chạy `nang_cap_6.sql`: web vẫn chạy n
 
 ### Quay lại bản cũ
 Chạy `hoan_tac_nang_cap_6.sql` rồi dùng lại web bản trước. Chỉ xóa bảng ngày nghỉ và các hàm mới; học sinh, buổi, điểm danh, điểm giữ nguyên.
+
+
+## Nâng cấp v13 (sửa lỗi ngày nghỉ và sao lưu, KHÔNG có SQL mới)
+Chỉ cần đưa web lên (không chạy thêm SQL). Cần đã chạy `nang_cap_6.sql` của v12.
+- Nếu web không tải được danh sách ngày nghỉ (mất mạng, lỗi quyền...): hiện thanh vàng "Chưa tải được danh sách ngày nghỉ" với nút Thử lại. Trong lúc đó điểm danh, lưu buổi, thống kê, báo cáo, sao lưu bị khóa để không tính sai. Dữ liệu ngày nghỉ không bị xóa. Trước đây lỗi này bị coi là "không có ngày nghỉ".
+- Nếu chưa chạy `nang_cap_6.sql`: hiện thanh thông tin, web chạy như cũ (chưa có ngày nghỉ).
+- Sao lưu (phiên bản 3): lỗi ở bất kỳ bước nào thì KHÔNG tạo file (trước đây lỗi lịch sử điểm/nhật ký bị bỏ qua). Không còn cắt lịch sử điểm 5000 dòng và nhật ký 2000 dòng. Thêm sheet `CauHinh` (cấu hình, chỉ lưu giữ, phục hồi không tự đặt lại), `ThongTin` có phiên bản schema, danh sách sheet và dòng `Trạng thái = HOAN_TAT`.
+- Phục hồi: từ chối file phiên bản mới hơn web, file thiếu HOAN_TAT, sheet sai cấu trúc cột. Trước khi phục hồi web TỰ tải một file sao lưu hiện tại (lỗi thì dừng, chưa phục hồi gì). Lịch sử điểm, nhật ký, tài khoản, cấu hình vẫn không phục hồi (chỉ lưu giữ để tra cứu).
+- File sao lưu bản 2 cũ vẫn phục hồi được (không có HOAN_TAT thì chỉ cảnh báo kiểm tra tay như trước).
+Quay lại: dùng lại web v12 (không có thay đổi database).
+
+
+## Nâng cấp v14 (database tự kiểm điểm danh, vô hiệu hóa thẻ QR)
+### Đưa lên
+1. Sao lưu "Đầy đủ". 2. Supabase SQL Editor: chạy `nang_cap_7.sql` (sau nang_cap_6.sql; chạy lại không hỏng). 3. Đưa web lên bằng zip. Nếu đưa web trước khi chạy SQL thì nút bật/tắt thẻ QR báo lỗi (chưa có cột), còn lại như cũ.
+
+### Luật điểm danh ở database (mọi vai trò, kể cả Admin)
+- Em đã ngưng sinh hoạt: không điểm danh được (trừ buổi diễn ra trước hoặc đúng ngày ngưng).
+- Buổi chưa diễn ra (theo giờ Việt Nam): không điểm danh được.
+- Ngày nghỉ toàn bộ: không điểm danh được, kể cả Admin (trước đây Admin chỉ bị web chặn).
+- Thẻ QR bị vô hiệu hóa: quét bị từ chối; điểm danh tay có ghi lý do vẫn được.
+- Điểm danh trùng: khóa duy nhất như cũ.
+- Phục hồi từ file sao lưu vẫn đưa lại được dữ liệu cũ (kể cả buổi nghỉ), vì chỉ hàm phục hồi mới được bỏ qua các luật này, trong đúng giao dịch phục hồi.
+Giới hạn: người có quyền chạy SQL thô trên database (chủ dự án Supabase) tự đặt được cờ phục hồi; người dùng web thì không.
+
+### Vô hiệu hóa thẻ QR (chỉ Admin)
+Tab Học sinh > bấm em > "Vô hiệu hóa thẻ QR" (mất thẻ). Mã HS và thẻ in không đổi, chỉ thẻ đó không quét được nữa; bật lại bất cứ lúc nào. Không phải in lại thẻ. Lưu ý: ai còn giữ thẻ cũ vẫn thấy mã; đã vô hiệu hóa thì không dùng được để điểm danh nữa, nhưng nếu thẻ bị lộ mà chưa vô hiệu hóa thì vẫn quét được như trước.
+File sao lưu có thêm cột "Thẻ QR" (Bật/Tắt) ở sheet HocSinh.
+
+### Quay lại
+`hoan_tac_nang_cap_7.sql` rồi dùng lại web v13. Cột qr_enabled được giữ lại (vô hại).

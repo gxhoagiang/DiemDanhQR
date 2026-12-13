@@ -51,3 +51,25 @@ Xem HUONG_DAN.md mục v12.
 
 ## 11. Đề xuất bản sau
 Tự đăng xuất khi phiên hết hạn; trang kiểm tra dữ liệu (học sinh trùng, buổi không điểm danh); tài khoản riêng từng người; sao lưu tự động định kỳ vào nơi riêng tư; kiểm thử trên Supabase thật.
+
+## Bổ sung v13 (không đổi database)
+| Lỗi | Sửa | Kiểm thử (Supabase giả lập, trình duyệt thật) |
+|---|---|---|
+| Lỗi tải ngày nghỉ bị coi là rỗng | Ba trạng thái ok/missing/error; error khóa điểm danh, lưu buổi, thống kê, báo cáo, sao lưu; có Thử lại; không xóa dữ liệu | PASS: lỗi 500 hiện thanh cảnh báo, không ghi điểm danh, thống kê bị chặn, bấm Thử lại hết lỗi; bảng chưa có (PGRST205) chỉ hiện thông tin, thống kê vẫn chạy |
+| Sao lưu nuốt lỗi, cắt 5000/2000 dòng | Hủy cả sao lưu khi lỗi; lấy đủ dòng; thêm CauHinh, schema, HOAN_TAT | PASS: nhật ký lỗi thì không tạo file; nhật ký 60 dòng ra đủ 60; có HOAN_TAT |
+| Phục hồi thiếu kiểm tra | Từ chối thiếu HOAN_TAT, sai cột, phiên bản mới hơn; tự sao lưu hiện tại trước | PASS: sai tiêu đề cột bị từ chối; thiếu HOAN_TAT bị từ chối; phục hồi hợp lệ tự tải file sao lưu trước |
+Hồi quy: điểm giáo lý, sao lưu/phục hồi bản 2, nhập 159 học sinh, ngày nghỉ, điều hướng 7 nút ở 320 px đều đạt, không lỗi JavaScript.
+Chưa kiểm chứng: Supabase thật, điện thoại thật, Excel thật. Chưa làm: kiểm tra điểm danh phía máy chủ (mục 4), vô hiệu hóa thẻ QR, tự đăng xuất khi hết phiên.
+
+## Bổ sung v14 (nang_cap_7.sql)
+| Hạng mục | Kiểm thử | Kết quả |
+|---|---|---|
+| Em ngưng sinh hoạt, buổi tương lai, ngày nghỉ bị chặn ở database cho cả Editor và Admin | PostgreSQL 16, 23 phép thử | PASS |
+| Em ngưng nhưng buổi trước ngày ngưng được phép; sau ngày ngưng bị chặn | idem | PASS |
+| Thẻ QR vô hiệu: quét (không ghi chú) bị chặn, điểm danh tay có ghi chú được | idem | PASS |
+| Chỉ Admin bật/tắt thẻ QR (Editor, Viewer, anon bị chặn); Editor vẫn sửa thông tin khác | idem | PASS |
+| Phục hồi đưa lại được điểm danh ngày nghỉ/em ngưng/buổi tương lai; sau đó cờ không rò rỉ (Editor và Admin vẫn bị chặn) | idem | PASS |
+| Chạy 2 lần, gỡ `hoan_tac_nang_cap_7.sql` giữ nguyên 13 học sinh, 9 điểm danh, 10 buổi, chạy lại được | bản sao database | PASS |
+| Giao diện: Admin bật/tắt, quét thẻ tắt không ghi gì, sao lưu có cột Thẻ QR, Editor không thấy nút | trình duyệt + Supabase giả lập | PASS |
+| Hồi quy: điểm giáo lý, sao lưu/phục hồi, nhập 159 học sinh, ngày nghỉ, 7 nút ở 320 px, lỗi tải ngày nghỉ | idem | PASS |
+Chưa kiểm chứng: Supabase thật; lớp học được chọn khi quét vẫn chỉ kiểm ở web (bộ lọc tiện ích, không phải luật bảo mật); điểm danh tay vẫn cần ghi chú nhưng database không kiểm nội dung ghi chú.

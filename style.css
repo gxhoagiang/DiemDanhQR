@@ -241,3 +241,6 @@ select { appearance: none; -webkit-appearance: none; padding-right: 36px; text-o
 .cal-off { background: #d64545; color: white; font-weight: 700; }
 label.check { display: flex; flex-direction: row; align-items: center; gap: 10px; }
 label.check input[type=checkbox] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; }
+
+.warn-bar { background: #fff3cd; color: #5c4400; border-bottom: 2px solid #e0a800; padding: 8px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.warn-bar[hidden] { display: none; }
