@@ -102,7 +102,15 @@ const plain = (text) => String(text ?? "").normalize("NFD").replace(/[\u0300-\u0
 
 // Em có thuộc danh sách của buổi này không? (tính theo ngày vào / ngày nghỉ sinh hoạt)
 // Em cũ chưa có ngày vào thì tính từ đầu. Em ngưng sinh hoạt mà chưa có ngày nghỉ thì không tính nữa.
+// Ngày nghỉ toàn bộ (bảng holidays): buổi rơi vào ngày nghỉ không phải buổi sinh hoạt thực tế,
+// không ai bị tính vắng, không vào mẫu số chuyên cần, không tính cảnh báo vắng liên tiếp.
+// Lịch sử điểm danh cũ vẫn được giữ nguyên trong database.
+let holidays = [];
+const holidayOn = (iso) => holidays.find((h) => h.active && h.start_date <= iso && iso <= h.end_date) || null;
+const countable = (m) => !holidayOn(m.mass_date);
+
 function isEligible(s, m) {
+  if (holidayOn(m.mass_date)) return false;
   if (!s.active && !s.end_date) return false;
   if (s.start_date && s.start_date > m.mass_date) return false;
   if (s.end_date && s.end_date < m.mass_date) return false;
@@ -149,6 +157,7 @@ async function showScreen() {
     document.body.className = "role-" + role; // CSS ẩn nút không dùng được
     $("role-name").textContent = ROLE_NAMES[role];
     await loadStudents();
+    await loadHolidays();
     await loadMasses();
     if (!canEdit()) document.querySelector('[data-tab="list"]').click();
   }
@@ -171,6 +180,15 @@ $("logout").addEventListener("click", async () => {
   location.reload();
 });
 
+async function loadHolidays() {
+  try {
+    holidays = await fetchAll(() => db.from("holidays").select("*").order("start_date"), true);
+  } catch (error) {
+    holidays = []; // chưa chạy nang_cap_6.sql thì web vẫn dùng được như cũ
+    console.warn("Chưa có bảng ngày nghỉ:", error.message);
+  }
+}
+
 // ===== 3. Buổi lễ =====
 async function loadMasses(selectId) {
   masses = await fetchAll(() => db.from("masses").select("*").order("mass_date", { ascending: false }).order("id", { ascending: false }), true);
@@ -181,7 +199,7 @@ async function loadMasses(selectId) {
   const option = (m) => {
     // "13/12 · TL · CN III Mùa Vọng": ngắn gọn, nhìn là biết ngày và loại buổi (năm chỉ hiện khi khác năm nay)
     const day = showDate(m.mass_date).slice(0, m.mass_date.slice(0, 4) === now.slice(0, 4) ? 5 : 10);
-    const node = el("option", `${day} · ${kindOf(m) === "Học" ? "GL" : "TL"} · ${m.title}`);
+    const node = el("option", `${day} · ${kindOf(m) === "Học" ? "GL" : "TL"} · ${m.title}${holidayOn(m.mass_date) ? " (nghỉ toàn bộ)" : ""}`);
     node.value = m.id;
     return node;
   };
@@ -199,7 +217,8 @@ async function loadMasses(selectId) {
   if (!masses.length) select.append(new Option("Chưa có buổi lễ, hãy tạo bên dưới", ""));
   // Tự chọn: buổi vừa thao tác > Thánh lễ hôm nay > buổi hôm nay > buổi gần nhất đã qua > buổi sắp tới gần nhất
   const todays = past.filter((m) => m.mass_date === now);
-  const auto = todays.find((m) => kindOf(m) === "Lễ") || todays[0] || past[0] || soon[0];
+  const usable = (list) => list.filter(countable);
+  const auto = usable(todays).find((m) => kindOf(m) === "Lễ") || usable(todays)[0] || usable(past)[0] || usable(soon)[0] || todays[0] || past[0] || soon[0];
   const pick = selectId || auto?.id;
   if (pick) select.value = pick;
   await loadAttendance();
@@ -221,6 +240,11 @@ $("mass-form").addEventListener("submit", async (e) => {
   const info = { mass_date: $("mass-date").value, title: $("mass-title").value.trim(), kind: $("mass-kind").value };
   if (!info.title) return popup("Hãy nhập tên buổi lễ", "orange");
   const edited = editingMass;
+  const hol = holidayOn(info.mass_date);
+  if (hol) {
+    if (role !== "admin") return popup(`Ngày ${showDate(info.mass_date)} là ngày nghỉ toàn bộ (${hol.title}), không tạo buổi`, "orange");
+    if (!confirm(`Ngày ${showDate(info.mass_date)} đang là ngày nghỉ toàn bộ (${hol.title}).\nBuổi này sẽ KHÔNG được tính vào thống kê. Vẫn tạo?`)) return;
+  }
   const query = edited ? db.from("masses").update(info).eq("id", edited) : db.from("masses").insert(info);
   const mass = await run(query.select().single());
   resetMassForm();
@@ -245,9 +269,8 @@ $("mass-delete").addEventListener("click", async () => {
   if (!mass) return popup("Chưa chọn buổi lễ", "orange");
   await loadAttendance(); // lấy số mới nhất trước khi hỏi
   if (!confirm(`Xóa buổi "${showDate(mass.mass_date)} - ${mass.title}" và ${present.size} lượt điểm danh của buổi này? Không khôi phục được.`)) return;
-  // Xóa lượt điểm danh trước, vì chúng đang "trỏ" tới buổi lễ
-  await run(db.from("attendance").delete().eq("mass_id", mass.id));
-  await run(db.from("masses").delete().eq("id", mass.id));
+  // Một giao dịch trong database: xóa điểm danh của buổi và buổi cùng lúc, lỗi thì không xóa gì
+  await run(db.rpc("delete_mass", { p_id: mass.id }));
   resetMassForm();
   await loadMasses();
   popup("Đã xóa buổi lễ", "green");
@@ -265,7 +288,8 @@ function massStatus(m) {
 
 function showMassStatus() {
   const m = masses.find((x) => x.id === massId());
-  $("mass-status").textContent = m ? "Trạng thái: " + massStatus(m) : "";
+  const hol = m ? holidayOn(m.mass_date) : null;
+  $("mass-status").textContent = m ? "Trạng thái: " + (hol ? `NGHỈ TOÀN BỘ (${hol.title}). Không điểm danh, không tính vắng.` : massStatus(m)) : "";
   $("mass-close").hidden = !m || Boolean(m.closed_at);
   $("mass-reopen").hidden = !m || !m.closed_at;
 }
@@ -301,6 +325,8 @@ async function markPresent(student, note = "") {
   const id = massId();
   const mass = masses.find((m) => m.id === id);
   if (!mass) return popup("Hãy chọn hoặc tạo buổi lễ trước", "orange");
+  const hol = holidayOn(mass.mass_date);
+  if (hol) return popup(`Ngày ${showDate(mass.mass_date)} là ngày nghỉ toàn bộ (${hol.title}), không điểm danh`, "orange");
   if (mass.mass_date > today()) return popup("Buổi này chưa diễn ra, chưa điểm danh được", "orange");
   if (mass.closed_at && role !== "admin") return popup("Buổi này đã kết thúc, không điểm danh thêm được", "orange");
   const by = scannerName();
@@ -814,6 +840,8 @@ function checkSchedule(rows) {
       if (!mass.kind) wrong.push("loại phải là Lễ hoặc Học");
     } else mass.kind = guessKind(mass.title);
 
+    const hol = mass.mass_date ? holidayOn(mass.mass_date) : null;
+    if (hol && !wrong.length) wrong.push(`ngày nghỉ toàn bộ "${hol.title}", không tạo buổi`);
     if (wrong.length) errors.push(`Dòng ${index + 2}: ${wrong.join(", ")}`);
     else if (seen.has(key(mass.mass_date, mass.title))) duplicates++;
     else {
@@ -943,12 +971,8 @@ async function applyMoves(plan) {
   // ghi lại trạng thái cũ TRƯỚC khi đổi, để hoàn tác được kể cả khi đổi dở chừng
   lastMove = plan.flatMap((m) => m.ids).map((id) => ({ id, class_name: byId.get(id).class_name, active: byId.get(id).active, end_date: byId.get(id).end_date ?? null }));
   keepLastMove();
-  for (const m of plan) {
-    const change = m.stop ? { active: false, end_date: today() } : { class_name: m.to };
-    for (let i = 0; i < m.ids.length; i += 100) { // chia nhỏ để địa chỉ gửi đi không quá dài
-      await run(db.from("students").update(change).in("id", m.ids.slice(i, i + 100)));
-    }
-  }
+  // Một giao dịch trong database: đổi hết hoặc không đổi gì (lỗi giữa chừng thì tự hoàn tác). Mã QR và lịch sử điểm danh không bị đụng tới.
+  await run(db.rpc("apply_class_moves", { p_moves: plan.map((m) => ({ ids: m.ids, ...(m.stop ? { active: false, end_date: today() } : { class_name: m.to }) })) }));
   await loadStudents();
   renderAttendance();
   popup(`Đã chuyển ${lastMove.length} em. Có nút Hoàn tác nếu cần.`, "green");
@@ -990,12 +1014,11 @@ $("undo-move").addEventListener("click", async () => {
     const key = JSON.stringify([r.class_name, r.active, r.end_date ?? null]);
     groups.set(key, [...(groups.get(key) || []), r.id]);
   });
-  for (const [key, ids] of groups) {
+  const undo = [...groups].map(([key, ids]) => {
     const [class_name, active, end_date] = JSON.parse(key);
-    for (let i = 0; i < ids.length; i += 100) {
-      await run(db.from("students").update({ class_name, active, end_date }).in("id", ids.slice(i, i + 100)));
-    }
-  }
+    return { ids, class_name, active, end_date: end_date ?? "" };
+  });
+  await run(db.rpc("apply_class_moves", { p_moves: undo })); // một giao dịch
   lastMove = null;
   keepLastMove();
   await loadStudents();
@@ -1014,7 +1037,9 @@ async function loadStats() {
   fillClasses($("stats-class"));
   const month = $("month").value;
   const kind = $("stats-kind").value;
-  const inMonth = masses.filter((m) => m.mass_date.startsWith(month) && (!kind || kindOf(m) === kind));
+  const allInMonth = masses.filter((m) => m.mass_date.startsWith(month) && (!kind || kindOf(m) === kind));
+  const inMonth = allInMonth.filter(countable); // ngày nghỉ toàn bộ không phải buổi sinh hoạt
+  const holidayMasses = allInMonth.length - inMonth.length;
   const started = inMonth.filter((m) => m.mass_date <= today()); // buổi sắp tới không tính
   const rows = started.length
     ? await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", started.map((m) => m.id)))
@@ -1032,16 +1057,21 @@ async function loadStats() {
       // chỉ tính vắng ở các buổi đã kết thúc và em đã vào sinh hoạt
       const wentClosed = new Set(mine.filter((r) => closed.has(r.mass_id)).map((r) => r.mass_id));
       const absent = closedMasses.filter((m) => isEligible(s, m) && !wentClosed.has(m.id)).length;
-      return { s, went, absent };
+      // Chuyên cần = số buổi có mặt / số buổi phải tham dự (buổi đã kết thúc, em đã vào sinh hoạt, không tính ngày nghỉ)
+      const required = closedMasses.filter((m) => isEligible(s, m)).length;
+      const attended = closedMasses.filter((m) => isEligible(s, m) && wentClosed.has(m.id)).length;
+      const rate = required ? Math.round((attended / required) * 100) : null;
+      return { s, went: went, absent, required, rate };
     })
     .sort((a, b) => b.absent - a.absent); // vắng nhiều xếp trên
 
   const upcoming = inMonth.length - started.length;
-  $("stats-summary").textContent = `${started.length} buổi đã diễn ra trong tháng${upcoming ? ` (${upcoming} buổi sắp tới chưa tính)` : ""}, ${stats.length} em. Vắng nhiều xếp trên.`;
-  $("stats-list").replaceChildren(...stats.map(({ s, went, absent }) => {
+  $("stats-summary").textContent = (started.length || upcoming ? `${started.length} buổi đã diễn ra trong tháng${upcoming ? ` (${upcoming} buổi sắp tới chưa tính)` : ""}, ${stats.length} em. Vắng nhiều xếp trên.` : "Không có buổi sinh hoạt trong tháng này.") +
+    (holidayMasses ? ` ${holidayMasses} buổi rơi vào ngày nghỉ toàn bộ, không tính.` : "");
+  $("stats-list").replaceChildren(...stats.map(({ s, went, absent, required, rate }) => {
     const li = el("li");
     const info = el("span", fullName(s));
-    info.append(el("small", `${s.code} · ${s.class_name}`));
+    info.append(el("small", `${s.code} · ${s.class_name} · ` + (rate === null ? "Không có buổi sinh hoạt" : `Chuyên cần ${rate}% (${required - absent}/${required})`)));
     li.append(info, el("b", `Đi ${went}`, "tag present"), el("b", `Vắng ${absent}`, "tag absent"));
     return li;
   }));
@@ -1054,7 +1084,7 @@ async function loadStreak(run_ = statsRun) {
   const n = Math.min(10, Math.max(2, Math.round(Number($("streak-n").value)) || 3));
   const kind = $("stats-kind").value;
   const name = $("stats-class").value;
-  const recent = masses.filter((m) => isClosed(m) && (!kind || kindOf(m) === kind)).slice(0, limit); // masses đã xếp mới → cũ
+  const recent = masses.filter((m) => isClosed(m) && countable(m) && (!kind || kindOf(m) === kind)).slice(0, limit); // masses đã xếp mới → cũ
   const box = $("streak-box");
   if (recent.length < n) { box.hidden = true; return; }
   const rows = await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", recent.map((m) => m.id)));
@@ -1107,8 +1137,9 @@ async function buildReport() {
   const month = $("month").value;
   if (!month) { popup("Hãy chọn tháng", "orange"); return null; }
   await loadStudents();
-  const inMonth = masses.filter((m) => m.mass_date.startsWith(month));
-  if (!inMonth.length) { popup("Tháng này chưa có buổi nào", "orange"); return null; }
+  const monthMasses = masses.filter((m) => m.mass_date.startsWith(month));
+  const inMonth = monthMasses.filter(countable); // ngày nghỉ toàn bộ không vào báo cáo
+  if (!inMonth.length) { popup(monthMasses.length ? "Tháng này chỉ có ngày nghỉ toàn bộ, không có buổi sinh hoạt" : "Tháng này chưa có buổi nào", "orange"); return null; }
 
   const started = inMonth.filter((m) => m.mass_date <= today());
   const rows = started.length
@@ -1376,6 +1407,10 @@ $("backup-full").addEventListener("click", async () => {
       ...att.filter((r) => byS.has(r.student_id) && byM.has(r.mass_id)).map((r) =>
         [byS.get(r.student_id).code, byM.get(r.mass_id).mass_date, byM.get(r.mass_id).title, r.scanned_at, r.scanned_by, r.note])]);
   }
+  if (want("attendance")) {
+    add("NgayNghi", [["Từ ngày", "Đến ngày", "Tên kỳ nghỉ", "Lý do", "Đang áp dụng", "Người tạo"],
+      ...holidays.map((h) => [h.start_date, h.end_date, h.title, h.reason ?? "", yes(h.active), h.created_email ?? ""])]);
+  }
   if (want("grades") && (role === "admin" || role === "editor")) {
     const { sheets, detail } = await gradeBackupSheets();
     add("BangDiem", [["Năm học", "Lớp", "Đã khóa lúc"], ...sheets.map((x) => [x.school_year, x.class_name, x.locked_at ?? ""])]);
@@ -1491,31 +1526,32 @@ $("restore-file").addEventListener("change", async (e) => {
     const gradeRows = sheet("DiemChiTiet");
     if (!confirm(`Sẽ thêm: ${newStudents.length} học sinh, ${newMasses.length} buổi. File có ${attRows.length} lượt điểm danh và ${gradeRows.length} ô điểm giáo lý (cái đã có sẽ được bỏ qua).\n${integrity}.\nKhông xóa hay ghi đè gì. Tiếp tục?`)) return;
 
-    for (let i = 0; i < newStudents.length; i += 100) await run(db.from("students").insert(newStudents.slice(i, i + 100)));
-    for (let i = 0; i < newMasses.length; i += 100) await run(db.from("masses").insert(newMasses.slice(i, i + 100)));
-    await loadStudents();
-    await loadMasses(massId());
-    const sid = new Map(students.map((s) => [s.code, s.id]));
-    const mid = new Map(masses.map((m) => [mKey(m.mass_date, m.title), m.id]));
-    const existing = new Set((await fetchAll(() => db.from("attendance").select("mass_id, student_id"))).map((r) => r.mass_id + ":" + r.student_id));
-    const add = [];
+    // Phục hồi cốt lõi trong MỘT giao dịch: lỗi giữa chừng thì không thêm gì cả (không bị nửa vời)
+    const attPayload = [];
     let skipped = 0;
     for (const [code, d, title, at, by, note] of attRows) {
-      const s = sid.get(clean(code).toUpperCase()), m = mid.get(mKey(clean(d), title));
-      if (!s || !m) { skipped++; continue; }
-      if (existing.has(m + ":" + s)) continue;
-      existing.add(m + ":" + s);
-      add.push({ mass_id: m, student_id: s, scanned_at: clean(at) || new Date().toISOString(), scanned_by: clean(by), note: clean(note) });
+      if (!clean(code) || !date(d) || !clean(title)) { skipped++; continue; }
+      attPayload.push({ code: clean(code).toUpperCase(), mass_date: date(d), title: clean(title), scanned_at: clean(at) || null, scanned_by: clean(by), note: clean(note) });
     }
-    for (let i = 0; i < add.length; i += 100) await run(db.from("attendance").insert(add.slice(i, i + 100)));
+    const core = await run(db.rpc("restore_core", { p_students: newStudents, p_masses: newMasses, p_attendance: attPayload }));
+    const add = { length: core.attendance };
+    // Ngày nghỉ: chỉ thêm kỳ chưa có (so theo từ ngày + đến ngày + tên)
+    let holidayAdded = 0, holidaySkipped = 0;
+    const haveHol = new Set(holidays.map((h) => [h.start_date, h.end_date, same(h.title)].join("|")));
+    for (const [from, to, title, reason, active] of sheet("NgayNghi")) {
+      if (!date(from) || !date(to) || !clean(title) || haveHol.has([date(from), date(to), same(title)].join("|"))) continue;
+      const { error } = await db.from("holidays").insert({ start_date: date(from), end_date: date(to), title: clean(title), reason: clean(reason), active: clean(active) !== "Không" });
+      if (error) holidaySkipped++; else { holidayAdded++; haveHol.add([date(from), date(to), same(title)].join("|")); }
+    }
     await db.rpc("fix_student_sequence"); // để mã HS mới tiếp nối sau mã lớn nhất
     await loadStudents();
+    await loadHolidays();
     await loadMasses(massId());
     const gradeReport = await restoreGrades(gradeRows);
-    const report = `BÁO CÁO PHỤC HỒI\n- Học sinh thêm: ${newStudents.length}\n- Buổi thêm: ${newMasses.length}\n- Lượt điểm danh thêm: ${add.length}` +
-      (skipped ? ` (bỏ qua ${skipped} dòng thiếu học sinh/buổi)` : "") + gradeReport + `\n- ${integrity}`;
+    const report = `BÁO CÁO PHỤC HỒI\n- Học sinh thêm: ${core.students}\n- Buổi thêm: ${core.masses}\n- Lượt điểm danh thêm: ${core.attendance}` +
+      (skipped ? ` (bỏ qua ${skipped} dòng thiếu thông tin)` : "") + `\n- Kỳ nghỉ thêm: ${holidayAdded}` + (holidaySkipped ? ` (bỏ qua ${holidaySkipped} kỳ trùng/không hợp lệ)` : "") + gradeReport + `\n- ${integrity}`;
     alert(report);
-    popup(`Đã phục hồi xong: +${newStudents.length} học sinh, +${newMasses.length} buổi, +${add.length} lượt điểm danh`, "green");
+    popup(`Đã phục hồi xong: +${core.students} học sinh, +${core.masses} buổi, +${core.attendance} lượt điểm danh`, "green");
   } catch (error) {
     popup("Không phục hồi được: " + error.message, "red");
   } finally {
@@ -2230,18 +2266,171 @@ $("password-form").addEventListener("submit", async (e) => {
   popup("Đã đổi mật khẩu", "green");
 });
 
+// ===== Quản lý ngày nghỉ =====
+// Ngày nghỉ toàn bộ: không điểm danh, không tạo buổi, không tính vắng, không vào mẫu số chuyên cần.
+// Lịch sử điểm danh đã có KHÔNG bao giờ bị tự xóa.
+let holidayEditing = null;
+let holidaySetting = false; // Admin cho phép Editor quản lý ngày nghỉ
+const canHoliday = () => role === "admin" || (role === "editor" && holidaySetting);
+
+async function loadHolidaySetting() {
+  const rows = await run(db.from("app_settings").select("*").eq("key", "editors_manage_holidays")).catch(() => []);
+  holidaySetting = rows[0]?.value === "true";
+}
+
+function holidayRange(h) {
+  return h.start_date === h.end_date ? showDate(h.start_date) : `${showDate(h.start_date)} → ${showDate(h.end_date)}`;
+}
+
+async function openHolidays() {
+  await loadHolidaySetting();
+  await loadHolidays();
+  const years = [...new Set([new Date().getFullYear(), ...holidays.flatMap((h) => [+h.start_date.slice(0, 4), +h.end_date.slice(0, 4)])])].sort();
+  const keep = $("holiday-year").value || String(new Date().getFullYear());
+  $("holiday-year").replaceChildren(...years.map((y) => new Option(y, y)));
+  $("holiday-year").value = years.includes(+keep) ? keep : String(new Date().getFullYear());
+  $("holiday-form").hidden = !canHoliday();
+  $("holiday-setting-box").hidden = role !== "admin";
+  $("holiday-setting").checked = holidaySetting;
+  $("holiday-readonly").hidden = canHoliday();
+  renderHolidays();
+}
+
+function renderHolidays() {
+  const q = plain($("holiday-search").value);
+  const st = $("holiday-filter").value;
+  const year = $("holiday-year").value;
+  const list = holidays.filter((h) =>
+    (!q || plain(h.title + " " + (h.reason ?? "")).includes(q)) &&
+    (st === "all" || (st === "on") === h.active) &&
+    h.start_date.slice(0, 4) <= year && h.end_date.slice(0, 4) >= year);
+  $("holiday-list").replaceChildren(...list.map((h) => {
+    const li = el("li");
+    const info = el("span", h.title);
+    info.append(el("small", `${holidayRange(h)} · ${h.reason || "không ghi lý do"} · tạo bởi ${h.created_email || "?"} lúc ${new Date(h.created_at).toLocaleString("vi-VN")}`));
+    const tag = el("b", h.active ? "Đang áp dụng" : "Đã tắt", h.active ? "tag absent" : "tag");
+    li.append(info, tag);
+    if (canHoliday()) {
+      const edit = el("button", "Sửa", "ghost");
+      edit.onclick = () => startHolidayEdit(h);
+      li.append(edit);
+    }
+    return li;
+  }));
+  if (!list.length) $("holiday-list").append(el("li", "Chưa có ngày nghỉ nào trong bộ lọc này."));
+  renderHolidayCalendar(+year);
+}
+
+function renderHolidayCalendar(year) {
+  const names = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+  const box = $("holiday-calendar");
+  box.replaceChildren();
+  for (let month = 0; month < 12; month++) {
+    const wrap = el("div", "", "cal-month");
+    wrap.append(el("h4", `Tháng ${month + 1}`));
+    const grid = el("div", "", "cal-grid");
+    names.forEach((n) => grid.append(el("span", n, "cal-head")));
+    const first = (new Date(year, month, 1).getDay() + 6) % 7;
+    for (let i = 0; i < first; i++) grid.append(el("span", ""));
+    const days = new Date(year, month + 1, 0).getDate();
+    for (let d = 1; d <= days; d++) {
+      const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const h = holidayOn(iso);
+      const cell = el("span", String(d), h ? "cal-day cal-off" : "cal-day");
+      if (h) cell.title = h.title;
+      grid.append(cell);
+    }
+    wrap.append(grid);
+    box.append(wrap);
+  }
+}
+
+function startHolidayEdit(h) {
+  holidayEditing = h;
+  $("holiday-start").value = h.start_date;
+  $("holiday-end").value = h.end_date;
+  $("holiday-title").value = h.title;
+  $("holiday-reason").value = h.reason ?? "";
+  $("holiday-active").checked = h.active;
+  $("holiday-save").textContent = "Lưu thay đổi";
+  $("holiday-delete").hidden = false;
+  $("holiday-cancel").hidden = false;
+  $("holiday-form").scrollIntoView({ behavior: "smooth" });
+}
+
+function resetHolidayForm() {
+  holidayEditing = null;
+  ["holiday-start", "holiday-end", "holiday-title", "holiday-reason"].forEach((id) => ($(id).value = ""));
+  $("holiday-active").checked = true;
+  $("holiday-save").textContent = "Thêm ngày nghỉ";
+  $("holiday-delete").hidden = true;
+  $("holiday-cancel").hidden = true;
+}
+
+["holiday-search", "holiday-filter", "holiday-year"].forEach((id) => $(id).addEventListener("input", renderHolidays));
+$("holiday-cancel").addEventListener("click", resetHolidayForm);
+$("holiday-setting").addEventListener("change", async (e) => {
+  try {
+    await run(db.rpc("set_app_setting", { p_key: "editors_manage_holidays", p_value: String(e.target.checked) }));
+    holidaySetting = e.target.checked;
+    popup(holidaySetting ? "Đã cho phép Editor quản lý ngày nghỉ" : "Đã thu hồi quyền quản lý ngày nghỉ của Editor", "green");
+  } catch { e.target.checked = holidaySetting; }
+});
+
+$("holiday-save").addEventListener("click", async () => {
+  const start = $("holiday-start").value, end = $("holiday-end").value || start;
+  const title = clean($("holiday-title").value);
+  if (!start) return popup("Chọn ngày bắt đầu", "orange");
+  if (end < start) return popup("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu", "orange");
+  if (!title) return popup("Nhập tên kỳ nghỉ (ví dụ: Nghỉ Tết)", "orange");
+  const active = $("holiday-active").checked;
+  // Cảnh báo: buổi đã có trong khoảng ngày này, và buổi nào đã có điểm danh
+  let note = "";
+  if (active) {
+    const inRange = masses.filter((m) => m.mass_date >= start && m.mass_date <= end);
+    if (inRange.length) {
+      const lines = [];
+      for (const m of inRange) {
+        const { count } = await db.from("attendance").select("*", { count: "exact", head: true }).eq("mass_id", m.id);
+        lines.push(`- ${showDate(m.mass_date)} · ${m.title}: ${count ?? "?"} lượt điểm danh`);
+      }
+      note = `\nCó ${inRange.length} buổi đã tạo trong khoảng này:\n${lines.join("\n")}\nCác buổi này sẽ KHÔNG tính vào thống kê/vắng. Điểm danh đã có được GIỮ NGUYÊN (không tự xóa).`;
+    }
+  }
+  if (!confirm(`${holidayEditing ? "Lưu thay đổi" : "Thêm"} ngày nghỉ "${title}" (${start === end ? showDate(start) : showDate(start) + " → " + showDate(end)})?${note}`)) return;
+  const row = { start_date: start, end_date: end, title, reason: clean($("holiday-reason").value), active };
+  await run(holidayEditing ? db.from("holidays").update(row).eq("id", holidayEditing.id) : db.from("holidays").insert(row));
+  popup("Đã lưu ngày nghỉ", "green");
+  resetHolidayForm();
+  await loadHolidays();
+  await loadMasses(massId());
+  renderHolidays();
+});
+
+$("holiday-delete").addEventListener("click", async () => {
+  const h = holidayEditing;
+  if (!h || !confirm(`Xóa kỳ nghỉ "${h.title}"?\nCác buổi trong khoảng này sẽ được tính lại như bình thường. Điểm danh không bị ảnh hưởng.`)) return;
+  await run(db.from("holidays").delete().eq("id", h.id));
+  popup("Đã xóa kỳ nghỉ", "green");
+  resetHolidayForm();
+  await loadHolidays();
+  await loadMasses(massId());
+  renderHolidays();
+});
+
 // ===== 6. Chuyển tab =====
 document.querySelectorAll("[data-tab]").forEach((button) => {
   button.addEventListener("click", async () => {
     const tab = button.dataset.tab;
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b === button));
-    ["scan", "list", "students", "grades", "stats", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
+    ["scan", "list", "students", "grades", "stats", "holidays", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
     $("mass-box").hidden = tab !== "scan" && tab !== "list";
     if (tab !== "scan") await stopCamera();
     if (tab === "list") { await loadStudents(); await loadAttendance(); }
     if (tab === "accounts") { await loadAccounts(); await loadAudit().catch(() => {}); }
     if (tab === "stats") { await loadMasses(massId()); await loadStats(); }
     if (tab === "grades") await openGrades();
+    if (tab === "holidays") await openHolidays();
   });
 });
 

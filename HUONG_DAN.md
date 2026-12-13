@@ -160,6 +160,8 @@ Cái mới:
 | 6 | `nang_cap_4.sql` | v10: bảng điểm giáo lý, xóa học sinh (Admin) |
 | - | `hoan_tac_nang_cap_4.sql` | Chỉ khi cần bỏ phần điểm (XÓA HẾT điểm đã nhập) |
 | 7 | `nang_cap_5.sql` | v11: vá bảo mật, thêm cột Khu và ngày sinh chưa đủ |
+| 8 | `nang_cap_6.sql` | v12: ngày nghỉ, quyền Editor, xóa buổi/chuyển lớp/phục hồi theo giao dịch |
+| - | `hoan_tac_nang_cap_6.sql` | Chỉ khi cần quay lại trước v12 (xóa bảng ngày nghỉ, KHÔNG xóa học sinh/buổi/điểm danh) |
 | - | `hoan_tac_nang_cap_5.sql` | Chỉ khi cần quay lại trước v11 (không xóa dữ liệu) |
 
 ### Đưa v9 lên (theo thứ tự)
@@ -227,3 +229,28 @@ Danh sách buổi hiện dạng "13/12 · TL · CN III Mùa Vọng" (TL = Thánh
 3. **Nhập danh sách có cột "Khu"**: file Excel có thêm cột `Khu` thì web lưu luôn. Ngày sinh ghi chưa đủ (vd `.../10/2019`) được lưu dạng chữ, không bỏ em đi; sửa sau bằng nút "Sửa thông tin".
 4. **Sao lưu theo nhóm**: tab Thống kê > "Nhóm dữ liệu sao lưu" > "Tạo file sao lưu". Cất file trên máy cá nhân.
 5. **Phục hồi**: tab Tài khoản > "Phục hồi từ file sao lưu". Web kiểm tra số dòng, hỏi xác nhận, chỉ thêm phần thiếu, cuối cùng hiện báo cáo. Nếu database mất dữ liệu: chạy lại các file `.sql` theo thứ tự (khôi phục cấu trúc), đăng nhập Admin, rồi phục hồi từ file sao lưu mới nhất.
+
+
+## Nâng cấp v12 (ngày nghỉ, giao dịch an toàn)
+### Đưa lên (đúng thứ tự)
+1. Supabase > SQL Editor: chạy `nang_cap_5.sql` (nếu chưa), rồi `nang_cap_6.sql`. Chạy lại không hỏng.
+2. Sao lưu "Đầy đủ" ở tab Tài khoản trước khi đưa web lên.
+3. Giải nén zip đè vào thư mục dự án, `git add .`, commit, push. Nhấn Ctrl+F5 trên điện thoại/PC để tải bản mới.
+Nếu chỉ đưa web lên mà chưa chạy `nang_cap_6.sql`: web vẫn chạy như cũ, tab Ngày nghỉ trống, xóa buổi/chuyển lớp/phục hồi sẽ báo lỗi (thiếu hàm), nên chạy SQL trước.
+
+### Tab "Ngày nghỉ"
+- Admin thêm kỳ nghỉ 1 ngày hoặc nhiều ngày (Từ ngày - Đến ngày, tên, lý do), sửa, tắt/bật ("Đang áp dụng"), xóa. Có tìm kiếm, lọc theo trạng thái và năm, lịch cả năm (ô đỏ = nghỉ).
+- Editor chỉ thao tác được khi Admin bật ô "Cho phép Editor thêm/sửa/xóa ngày nghỉ". Viewer chỉ xem.
+- Ngày nghỉ toàn bộ: không điểm danh được, Editor không tạo được buổi vào ngày đó (Admin tạo được sau khi xác nhận), không tính vắng, không vào số buổi/mẫu số chuyên cần, không tính cảnh báo vắng liên tiếp, không vào báo cáo tháng, nhập lịch Excel bỏ qua dòng trùng ngày nghỉ (báo lỗi rõ).
+- Chuyên cần = số buổi có mặt / số buổi phải tham dự x 100%. Không có buổi nào: hiện "Không có buổi sinh hoạt".
+- Khi lưu kỳ nghỉ trùng buổi đã tạo: web liệt kê từng buổi và số lượt điểm danh, hỏi xác nhận. Điểm danh cũ KHÔNG bị xóa (chỉ không được tính).
+- Hai kỳ nghỉ đang áp dụng không được chồng nhau (database chặn).
+- Mọi thay đổi ngày nghỉ được ghi vào Nhật ký.
+
+### Thay đổi an toàn dữ liệu
+- Xóa buổi: xóa điểm danh và buổi trong MỘT giao dịch (lỗi thì không mất gì).
+- Chuyển lớp/Hoàn tác chuyển lớp: một giao dịch, lỗi giữa chừng thì không em nào bị đổi. Mã QR và lịch sử điểm danh giữ nguyên.
+- Phục hồi: học sinh + buổi + điểm danh thêm trong một giao dịch; sheet NgayNghi phục hồi thêm kỳ nghỉ còn thiếu.
+
+### Quay lại bản cũ
+Chạy `hoan_tac_nang_cap_6.sql` rồi dùng lại web bản trước. Chỉ xóa bảng ngày nghỉ và các hàm mới; học sinh, buổi, điểm danh, điểm giữ nguyên.
