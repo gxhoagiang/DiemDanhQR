@@ -1,4 +1,9 @@
--- Trả lại quyền mặc định kiểu Supabase cho bảng/hàm/sequence tạo SAU NÀY (rộng hơn; chỉ dùng khi thật cần).
-alter default privileges for role postgres in schema public grant all on tables to anon, authenticated;
-alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated;
-alter default privileges for role postgres in schema public grant execute on functions to anon;
+-- Tra lai quyen mac dinh do duoc tren Supabase that cho bang tao sau nay (anon, authenticated).
+do $$
+begin
+  if current_setting('server_version_num')::int >= 170000 then
+    execute 'alter default privileges for role postgres in schema public grant truncate, references, trigger, maintain on tables to anon, authenticated';
+  else
+    execute 'alter default privileges for role postgres in schema public grant truncate, references, trigger on tables to anon, authenticated';
+  end if;
+end $$;
