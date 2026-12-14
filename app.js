@@ -1917,6 +1917,16 @@ function commitGradeCell(input) {
     showSave();
     return;
   }
+  if (parsed.value === null && role !== "admin" && (row.cur.has(c) || row.server.has(c))) {
+    // Quyết định quản lý 14/12/2026: Editor được thêm/sửa điểm nhưng KHÔNG được xóa điểm (database cũng chặn, nang_cap_10).
+    const keep = row.cur.has(c) ? row.cur.get(c) : row.server.get(c);
+    input.value = fmtScore(keep);
+    input.classList.remove("bad");
+    input.title = "";
+    gBad.delete(key);
+    popup("Chỉ Admin được xóa điểm. Bạn có thể sửa sang điểm khác.", "orange");
+    return;
+  }
   input.classList.remove("bad");
   input.title = "";
   gBad.delete(key);

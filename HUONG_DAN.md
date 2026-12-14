@@ -163,6 +163,11 @@ Cái mới:
 | 8 | `nang_cap_6.sql` | v12: ngày nghỉ, quyền Editor, xóa buổi/chuyển lớp/phục hồi theo giao dịch |
 | 9 | `nang_cap_7.sql` | v14: database tự kiểm khi điểm danh, vô hiệu hóa thẻ QR |
 | - | `hoan_tac_nang_cap_7.sql` | Chỉ khi cần quay lại trước v14 (không xóa dữ liệu) |
+| 10 | `nang_cap_8.sql` | Thu hồi quyền thừa của tài khoản đăng nhập (chỉ khi người quản lý duyệt) |
+| - | `hoan_tac_nang_cap_8.sql` | Trả lại đúng 12 quyền ban đầu nếu cần (bản 2) |
+| (đề xuất, chờ duyệt) | `nang_cap_10.sql` | Chỉ Admin được xóa điểm giáo lý (Editor vẫn xem/thêm/sửa); đi kèm bản web v15 |
+| - | `hoan_tac_nang_cap_10.sql` | Trả lại policy cũ |
+| (đề xuất) | `nang_cap_9.sql` | CHƯA DUYỆT: thu hẹp quyền mặc định cho bảng/hàm tạo sau này; chỉ chạy sau khi kiểm `pg_default_acl` |
 | - | `hoan_tac_nang_cap_6.sql` | Chỉ khi cần quay lại trước v12 (xóa bảng ngày nghỉ, KHÔNG xóa học sinh/buổi/điểm danh) |
 | - | `hoan_tac_nang_cap_5.sql` | Chỉ khi cần quay lại trước v11 (không xóa dữ liệu) |
 
