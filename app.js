@@ -28,7 +28,9 @@ function el(tag, text, className) {
 
 function popup(message, color) {
   const box = $("popup");
-  box.textContent = message;
+  // Biểu tượng đi kèm màu: không phụ thuộc hoàn toàn vào màu sắc
+  const icon = { green: "✔ ", red: "✖ ", orange: "⚠ " }[color] || "";
+  box.textContent = /^[✔✖⚠]/.test(message) ? message : icon + message;
   box.style.background = `var(--${color})`;
   box.style.display = "block";
   if (navigator.vibrate) navigator.vibrate(150);
@@ -39,8 +41,10 @@ function popup(message, color) {
 }
 
 // Phát tiếng bíp: cao = thành công, trầm = có vấn đề
+let soundOn = true; // bật/tắt âm báo (nhớ trên từng máy)
+try { soundOn = localStorage.getItem("soundOn") !== "0"; } catch { /* bỏ qua */ }
 function beep(frequency, seconds) {
-  if (!audio) return;
+  if (!audio || !soundOn) return;
   const tone = audio.createOscillator();
   tone.frequency.value = frequency;
   tone.connect(audio.destination);
@@ -366,11 +370,38 @@ async function markPresent(student, note = "") {
   if (!by) return popup("Hãy nhập tên người quét trước", "orange");
   const { error } = await db.from("attendance").insert({ mass_id: id, student_id: student.id, scanned_by: by, note });
   // 23505 = trùng khóa: em này đã được điểm danh (có thể bởi máy khác)
-  if (error && error.code !== "23505") return popup("Chưa lưu được: " + error.message, "red");
-  if (error) popup(fullName(student) + " đã điểm danh rồi", "orange");
-  else popup("✔ " + fullName(student), "green");
+  if (error && error.code !== "23505") { addRecent("bad", fullName(student) + " (lỗi lưu)"); return popup("Chưa lưu được: " + error.message + ". Kiểm tra mạng rồi quét lại.", "red"); }
+  if (error) { addRecent("dup", fullName(student)); popup(fullName(student) + " đã điểm danh rồi", "orange"); }
+  else { addRecent("ok", fullName(student)); popup("✔ " + fullName(student), "green"); }
   await loadAttendance();
 }
+
+// Lượt quét gần đây (chỉ trong phiên này, không lưu): để người quét biết vừa rồi có ghi được không
+const recentScans = [];
+const RECENT_LABEL = { ok: "✔ Đã ghi", dup: "⚠ Đã điểm danh trước đó", bad: "✖ Chưa ghi" };
+function addRecent(kind, text) {
+  recentScans.unshift({ kind, text, at: new Date() });
+  recentScans.length = Math.min(recentScans.length, 8);
+  renderRecent();
+}
+function renderRecent() {
+  $("recent-scans").replaceChildren(...(recentScans.length ? recentScans.map((r) => {
+    const li = el("li"), info = el("span", r.text);
+    info.append(el("small", RECENT_LABEL[r.kind]));
+    li.append(info, el("small", r.at.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }), "muted"));
+    return li;
+  }) : [el("li", "Chưa quét em nào trong phiên này.", "empty")]));
+}
+
+$("manual-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const value = $("manual-code").value.trim();
+  if (!value) return popup("Hãy nhập mã học sinh, ví dụ HS0001", "orange");
+  lastText = ""; // nhập tay thì không chặn quét trùng trong 3 giây
+  await onScan(value);
+  $("manual-code").value = "";
+  $("manual-code").focus();
+});
 
 async function onScan(text) {
   if (!canEdit()) return;
@@ -387,12 +418,14 @@ async function onScan(text) {
     await loadStudents(); // có thể admin khác vừa thêm
     student = students.find((s) => s.code === code);
   }
-  if (!student) return popup("Mã không có trong danh sách: " + code, "red");
-  if (!student.active) return popup(fullName(student) + " đã ngưng sinh hoạt", "orange");
-  if (student.qr_enabled === false) return popup(`Thẻ QR của ${fullName(student)} đã bị vô hiệu hóa (mất thẻ?). Hãy điểm danh tay và ghi lý do`, "red");
+  if (!student) { addRecent("bad", "Mã không có trong danh sách: " + code); return popup("Mã không có trong danh sách: " + code, "red"); }
+  if (!student.active) { addRecent("bad", fullName(student) + " (đã ngưng sinh hoạt)"); return popup(fullName(student) + " đã ngưng sinh hoạt", "orange"); }
+  if (student.qr_enabled === false) { addRecent("bad", fullName(student) + " (thẻ bị vô hiệu hóa)"); return popup(`Thẻ QR của ${fullName(student)} đã bị vô hiệu hóa (mất thẻ?). Hãy điểm danh tay và ghi lý do`, "red"); }
   const only = $("class-filter").value;
-  if (only && student.class_name !== only)
+  if (only && student.class_name !== only) {
+    addRecent("bad", `${fullName(student)} (thuộc ${student.class_name}, đang điểm danh ${only})`);
     return popup(`${fullName(student)} thuộc ${student.class_name}, không phải ${only}`, "orange");
+  }
   await markPresent(student);
 }
 
@@ -416,7 +449,8 @@ $("camera-btn").addEventListener("click", async () => {
     scanner = next;
     button.textContent = "Tắt camera";
   } catch (error) {
-    popup("Không mở được camera: " + error, "red");
+    popup("Không mở được camera. Xem mục \"Camera không hoạt động?\" bên dưới, hoặc nhập mã thủ công.", "red");
+    $("camera-help").open = true;
   }
   button.disabled = false;
 });
@@ -517,17 +551,60 @@ async function loadStudents() {
   fillClasses($("class-filter"));
   fillClasses($("print-class"));
   $("print-class").options[0].text = "-- Chọn lớp --";
+  fillClasses($("st-class"));
+  if (stView.cls && ![...$("st-class").options].some((o) => o.value === stView.cls)) stView.cls = ""; // lớp không còn tồn tại
+  syncStControls();
   renderStudents();
   renderPromote();
 }
 
+// Bộ lọc, sắp xếp, phân trang của danh sách học sinh (nhớ trên từng máy)
+let stView = { cls: "", status: "", sort: "code", size: 25, page: 0 };
+try { Object.assign(stView, JSON.parse(localStorage.getItem("stView") || "{}"), { page: 0 }); } catch { /* bỏ qua */ }
+const saveStView = () => { try { localStorage.setItem("stView", JSON.stringify(stView)); } catch { /* bỏ qua */ } };
+const givenName = (s) => s.full_name.trim().split(/\s+/).pop(); // tên gọi (từ cuối) để xếp A-Z theo kiểu Việt Nam
+const SORTERS = {
+  code: (a, b) => a.code.localeCompare(b.code, "vi", { numeric: true }),
+  newest: (a, b) => b.code.localeCompare(a.code, "vi", { numeric: true }),
+  name: (a, b) => givenName(a).localeCompare(givenName(b), "vi") || a.full_name.localeCompare(b.full_name, "vi"),
+  class: (a, b) => a.class_name.localeCompare(b.class_name, "vi", { numeric: true }) || SORTERS.name(a, b),
+};
 function searchResult() {
   const key = plain($("search").value.trim());
-  return students.filter((s) => plain(`${s.code} ${fullName(s)} ${s.class_name}`).includes(key));
+  return students
+    .filter((s) => plain(`${s.code} ${fullName(s)} ${s.class_name}`).includes(key))
+    .filter((s) => !stView.cls || s.class_name === stView.cls)
+    .filter((s) => !stView.status || (stView.status === "active") === Boolean(s.active))
+    .sort(SORTERS[stView.sort] || SORTERS.code);
 }
 
 function renderStudents() {
-  $("student-list").replaceChildren(...searchResult().map((s) => {
+  const all = searchResult();
+  const size = stView.size || all.length || 1;
+  const pages = Math.max(1, Math.ceil(all.length / size));
+  stView.page = Math.min(stView.page, pages - 1);
+  const from = stView.page * size;
+  const shown = all.slice(from, from + size);
+  $("st-info").textContent = !students.length ? "" : all.length ? `Hiển thị ${from + 1}–${from + shown.length} trong ${all.length} học sinh` : "";
+  $("st-pager").hidden = pages <= 1;
+  $("st-page").textContent = `Trang ${stView.page + 1} / ${pages}`;
+  $("st-prev").disabled = stView.page === 0;
+  $("st-next").disabled = stView.page >= pages - 1;
+  if (!shown.length) {
+    const li = el("li", "", "empty");
+    if (!students.length) li.append("Chưa có học sinh nào. Thêm từng em ở biểu mẫu phía trên, hoặc nhập cả lớp từ file Excel.");
+    else {
+      li.append("Không tìm thấy học sinh phù hợp. Thử đổi từ khóa hoặc bỏ bớt bộ lọc. ");
+      const clear = el("button", "Xóa bộ lọc", "ghost");
+      clear.type = "button";
+      clear.addEventListener("click", () => {
+        $("search").value = ""; stView.cls = ""; stView.status = ""; stView.page = 0; saveStView(); syncStControls(); renderStudents();
+      });
+      li.append(clear);
+    }
+    return $("student-list").replaceChildren(li);
+  }
+  $("student-list").replaceChildren(...shown.map((s) => {
     const li = el("li");
     const info = el("span", fullName(s));
     info.append(el("small", `${s.code} · ${s.class_name}${s.area ? " · Khu " + s.area : ""}${s.active ? "" : " · đã ngưng"}`));
@@ -538,7 +615,18 @@ function renderStudents() {
   }));
 }
 
-$("search").addEventListener("input", renderStudents);
+function syncStControls() {
+  $("st-class").value = stView.cls; $("st-status").value = stView.status; $("st-sort").value = stView.sort; $("st-size").value = String(stView.size);
+}
+$("search").addEventListener("input", () => { stView.page = 0; renderStudents(); });
+[["st-class", "cls"], ["st-status", "status"], ["st-sort", "sort"], ["st-size", "size"]].forEach(([id, key]) => {
+  $(id).addEventListener("change", () => {
+    stView[key] = key === "size" ? Number($(id).value) : $(id).value;
+    stView.page = 0; saveStView(); renderStudents();
+  });
+});
+$("st-prev").addEventListener("click", () => { stView.page--; renderStudents(); $("student-list").scrollIntoView({ block: "start" }); });
+$("st-next").addEventListener("click", () => { stView.page++; renderStudents(); $("student-list").scrollIntoView({ block: "start" }); });
 
 // Đưa biểu mẫu về chế độ "thêm mới"
 function resetForm() {
@@ -2513,12 +2601,17 @@ $("holiday-delete").addEventListener("click", async () => {
 });
 
 // ===== 6. Chuyển tab =====
+let navPop = false, navFirst = true; // navPop: đang quay lại bằng nút Back của trình duyệt
 document.querySelectorAll("[data-tab]").forEach((button) => {
   button.addEventListener("click", async () => {
     const tab = button.dataset.tab;
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b === button));
     document.querySelectorAll("[data-go]").forEach((b) => b.classList.toggle("active", b.dataset.go === tab));
     $("page-title").textContent = button.querySelector("span").textContent;
+    $("crumb").textContent = (button.closest(".nav-group")?.querySelector(".nav-title")?.textContent || "") + " ›";
+    document.querySelectorAll("#sidebar [data-tab]").forEach((b) => (b === button ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+    if (!navPop && location.hash !== "#" + tab) history[navFirst ? "replaceState" : "pushState"]({ tab }, "", "#" + tab);
+    navFirst = false;
     openMenu(false);
     ["dashboard", "scan", "list", "students", "grades", "stats", "holidays", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
     $("mass-box").hidden = tab !== "scan" && tab !== "list";
@@ -2557,8 +2650,8 @@ function drawBars(box, items) {
     const h = (n) => ((H - top - bottom) * n) / max;
     if (it.total) sv.append(svgEl("rect", { x, y: H - bottom - h(it.total), width: bw, height: h(it.total), rx: 5, fill: "#e1e7f2" }));
     sv.append(svgEl("rect", { x, y: H - bottom - h(it.value), width: bw, height: Math.max(h(it.value), it.value ? 2 : 0), rx: 5, fill: "#1f3a68" }));
-    sv.append(svgEl("text", { x: x + bw / 2, y: H - bottom - h(Math.max(it.value, it.total || 0)) - 5, "text-anchor": "middle", "font-weight": "600" }, String(it.value)));
-    sv.append(svgEl("text", { x: x + bw / 2, y: H - 12, "text-anchor": "middle" }, it.label));
+    if (items.length <= 16) sv.append(svgEl("text", { x: x + bw / 2, y: H - bottom - h(Math.max(it.value, it.total || 0)) - 5, "text-anchor": "middle", "font-weight": "600" }, String(it.value)));
+    if (i % Math.ceil(items.length / 8) === 0) sv.append(svgEl("text", { x: x + bw / 2, y: H - 12, "text-anchor": "middle" }, it.label));
   });
   sv.append(svgEl("line", { x1: 0, x2: W, y1: H - bottom, y2: H - bottom, stroke: "#d3d9e5" }));
   box.replaceChildren(sv);
@@ -2603,12 +2696,29 @@ function statCard(label, value, note) {
   return box;
 }
 
-async function loadDashboard() {
+async function loadDashboard(silent = false) {
+  try {
+    await loadDashboardInner(silent);
+    $("dash-updated").textContent = "Cập nhật lúc " + new Date().toLocaleTimeString("vi-VN");
+  } catch (error) {
+    const box = el("div", "", "empty error-box");
+    box.append(el("p", navigator.onLine === false
+      ? "Mất kết nối mạng. Kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại."
+      : "Chưa tải được số liệu từ máy chủ. Bấm Thử lại. Nếu vẫn lỗi, đợi vài phút hoặc báo Admin."));
+    const retry = el("button", "Thử lại");
+    retry.type = "button";
+    retry.addEventListener("click", () => loadDashboard());
+    box.append(retry);
+    $("dash-stats").replaceChildren(box);
+  }
+}
+
+async function loadDashboardInner(silent) {
   const mine = ++dashRun;
   const hour = new Date().getHours();
   $("dash-hello").textContent = (hour < 11 ? "Chào buổi sáng" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối") + ", " + ROLE_NAMES[role];
   $("dash-sub").textContent = "Giáo xứ Hòa Giang";
-  $("dash-stats").replaceChildren(...[0, 1, 2, 3].map(() => { const d = el("div", "", "stat skel"); d.style.height = "86px"; return d; }));
+  if (!silent) $("dash-stats").replaceChildren(...[0, 1, 2, 3].map(() => { const d = el("div", "", "stat skel"); d.style.height = "86px"; return d; }));
   if (!(await ensureHolidays())) {
     $("dash-stats").replaceChildren(emptyBox("Chưa tải được ngày nghỉ nên chưa tính số liệu (tránh tính sai). Bấm Thử lại ở thanh cảnh báo."));
     return;
@@ -2619,7 +2729,12 @@ async function loadDashboard() {
   const classNames = [...new Set(active.map((s) => s.class_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
   const real = masses.filter(countable);
   const started = real.filter((m) => m.mass_date <= now).sort((a, b) => b.mass_date.localeCompare(a.mass_date) || b.id - a.id);
-  const recent = started.slice(0, 8);
+  const period = $("dash-period").value;
+  const daysAgo = (n) => { const d = new Date(now); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+  const yearStart = (now.slice(5, 7) >= "09" ? now.slice(0, 4) : String(Number(now.slice(0, 4)) - 1)) + "-09-01"; // năm học bắt đầu từ 1/9
+  const recent = (period[0] === "n" ? started.slice(0, Number(period.slice(1)))
+    : period === "y" ? started.filter((m) => m.mass_date >= yearStart)
+    : started.filter((m) => m.mass_date >= daysAgo(Number(period.slice(1))))).slice(0, 60);
   const rows = recent.length ? await fetchAll(() => db.from("attendance").select("student_id, mass_id, scanned_at, scanned_by").in("mass_id", recent.map((m) => m.id))) : [];
   if (mine !== dashRun) return;
 
@@ -2628,7 +2743,7 @@ async function loadDashboard() {
   const perMass = recent.map((m) => {
     const eligible = active.filter((s) => isEligible(s, m));
     const went = eligible.filter((s) => byMass.get(m.id).has(s.id));
-    return { m, eligible, went };
+    return { m, eligible, went, eligSet: new Set(eligible.map((s) => s.id)), wentSet: new Set(went.map((s) => s.id)) };
   });
   // Chuyên cần chỉ tính buổi đã kết thúc (giống tab Thống kê), buổi đang diễn ra chưa tính
   const done = perMass.filter((p) => isClosed(p.m));
@@ -2674,6 +2789,24 @@ async function loadDashboard() {
   real.forEach((m) => { const k = m.mass_date.slice(0, 7); months[k] = (months[k] || 0) + 1; });
   drawBars($("dash-month"), Object.keys(months).sort().slice(-6).map((k) => ({ label: k.slice(5) + "/" + k.slice(2, 4), value: months[k] })));
 
+  // Học sinh cần quan tâm: vắng liên tiếp từ 3 buổi đã kết thúc trở lên
+  const care = active.map((s) => {
+    let streak = 0;
+    for (const p of done) {
+      if (!p.eligSet.has(s.id)) continue;
+      if (p.wentSet.has(s.id)) break;
+      streak++;
+    }
+    return { s, streak };
+  }).filter((x) => x.streak >= 3).sort((a, b) => b.streak - a.streak).slice(0, 10);
+  $("dash-care-note").textContent = done.length < 3 ? "Cần ít nhất 3 buổi đã kết thúc trong khoảng thời gian đang chọn để xét." : "Vắng từ 3 buổi liên tiếp trở lên (tính trong khoảng thời gian đang chọn).";
+  $("dash-care").replaceChildren(...(care.length ? care.map(({ s, streak }) => {
+    const li = el("li"), info = el("span", fullName(s));
+    info.append(el("small", `${s.code} · ${s.class_name}`));
+    li.append(info, el("b", `Vắng ${streak} buổi`, "tag absent"));
+    return li;
+  }) : [el("li", done.length < 3 ? "Chưa đủ dữ liệu." : "Không có em nào vắng liên tiếp từ 3 buổi.", "empty")]));
+
   // Vừa quét: của buổi gần nhất
   const byId = new Map(students.map((s) => [s.id, s]));
   const scans = rows.filter((r) => last && r.mass_id === last.m.id).sort((a, b) => b.scanned_at.localeCompare(a.scanned_at)).slice(0, 6);
@@ -2705,6 +2838,43 @@ async function loadDashboard() {
     }) : [emptyBox(audit.error ? "Chưa đọc được nhật ký." : "Chưa có thao tác nào.")]));
   }
 }
+
+$("dash-period").addEventListener("change", () => { try { localStorage.setItem("dashPeriod", $("dash-period").value); } catch { /* bỏ qua */ } loadDashboard(); });
+$("dash-refresh").addEventListener("click", () => loadDashboard());
+try { const p = localStorage.getItem("dashPeriod"); if (p && [...$("dash-period").options].some((o) => o.value === p)) $("dash-period").value = p; } catch { /* bỏ qua */ }
+// Tự làm mới số liệu mỗi 2 phút khi đang xem Tổng quan (không hiện khung chờ)
+setInterval(() => { if (role && !$("tab-dashboard").hidden && !document.hidden && navigator.onLine !== false) loadDashboard(true); }, 120000);
+
+// Nút Back/Forward của trình duyệt đổi tab
+window.addEventListener("popstate", () => {
+  const b = document.querySelector(`#sidebar [data-tab="${(location.hash || "#dashboard").slice(1)}"]`);
+  if (!b || getComputedStyle(b).display === "none") return;
+  navPop = true; b.click(); navPop = false;
+});
+
+// Phím tắt (không hoạt động khi đang gõ chữ): Alt+1 Tổng quan, Alt+2 Quét, Alt+3 Có mặt/Vắng, Alt+4 Học sinh, / tìm học sinh
+const SHORTCUTS = { 1: "dashboard", 2: "scan", 3: "list", 4: "students" };
+Object.entries(SHORTCUTS).forEach(([n, tab]) => { const b = document.querySelector(`#sidebar [data-tab="${tab}"]`); b.title += ` (Alt+${n})`; });
+document.addEventListener("keydown", (e) => {
+  if (!role || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]")) return;
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (e.altKey && SHORTCUTS[e.key]) {
+    const b = document.querySelector(`#sidebar [data-tab="${SHORTCUTS[e.key]}"]`);
+    if (getComputedStyle(b).display !== "none") { e.preventDefault(); b.click(); }
+  } else if (e.key === "/" && !typing && !e.altKey) {
+    e.preventDefault();
+    document.querySelector('#sidebar [data-tab="students"]').click();
+    setTimeout(() => $("search").focus(), 50);
+  }
+});
+
+// Âm báo
+$("sound-on").checked = soundOn;
+$("sound-on").addEventListener("change", () => {
+  soundOn = $("sound-on").checked;
+  try { localStorage.setItem("soundOn", soundOn ? "1" : "0"); } catch { /* bỏ qua */ }
+});
+renderRecent();
 
 // ===== Thanh bên (v16) =====
 const SB_KEY = "sidebarCollapsed";

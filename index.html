@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
-  <div id="popup" role="status"></div>
+  <div id="popup" role="status" aria-live="polite"></div>
 
   <!-- Màn hình đăng nhập -->
   <main id="login-view" class="card narrow" hidden>
@@ -79,7 +79,7 @@
     <div id="app-body">
     <header>
       <button id="menu-btn" class="menu-btn" type="button" aria-label="Mở menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <div class="head-title"><h1 id="page-title">Tổng quan</h1><span id="today-text" class="muted"></span></div>
+      <div class="head-title"><span id="crumb" class="crumb"></span><h1 id="page-title">Tổng quan</h1><span id="today-text" class="muted"></span></div>
       <span class="head-buttons"><span id="role-name"></span><button id="password-btn" class="ghost">Đổi mật khẩu</button><button id="logout" class="ghost">Đăng xuất</button></span>
     </header>
 
@@ -129,6 +129,11 @@
           <div><h2 id="dash-hello">Xin chào</h2><p id="dash-sub" class="muted"></p></div>
           <div class="dash-actions"><button type="button" class="need-edit" data-go="scan">Mở quét thẻ</button><button type="button" class="ghost" data-go="list">Xem có mặt / vắng</button></div>
         </div>
+        <div class="dash-bar">
+          <label>Khoảng thời gian <select id="dash-period"><option value="n4">4 buổi gần nhất</option><option value="n8" selected>8 buổi gần nhất</option><option value="n16">16 buổi gần nhất</option><option value="d30">30 ngày qua</option><option value="d90">90 ngày qua</option><option value="y">Năm học này (từ 1/9)</option></select></label>
+          <button id="dash-refresh" type="button" class="ghost">Làm mới</button>
+          <span id="dash-updated" class="muted" aria-live="polite"></span>
+        </div>
         <div id="dash-stats" class="stat-grid"></div>
         <div class="dash-cols">
           <div class="card"><h2>Chuyên cần các buổi gần đây</h2><p class="muted" id="dash-trend-note"></p><div id="dash-trend" class="chart"></div></div>
@@ -142,6 +147,7 @@
           <div class="card"><h2>Vừa quét gần đây</h2><ul id="dash-scans" class="rows"></ul></div>
           <div class="card"><h2>Buổi sắp tới</h2><ul id="dash-upcoming" class="rows"></ul></div>
         </div>
+        <div class="card"><h2>Học sinh cần quan tâm</h2><p class="muted" id="dash-care-note"></p><ul id="dash-care" class="rows"></ul></div>
         <div class="card need-admin"><h2>Thao tác quản trị gần đây</h2><ul id="dash-audit" class="rows"></ul></div>
       </section>
 
@@ -149,6 +155,23 @@
         <div id="reader"></div>
         <button id="camera-btn">Bật camera</button>
         <p class="big">Đã có mặt: <strong id="scan-count">0</strong> / <span id="scan-total">0</span></p>
+        <label class="inline-check"><input id="sound-on" type="checkbox" checked> Bật âm thanh báo (tiếng cao: thành công, tiếng trầm: có vấn đề)</label>
+        <form id="manual-form" class="manual need-edit">
+          <label for="manual-code">Nhập mã thủ công (khi thẻ hỏng hoặc camera không quét được)</label>
+          <div class="manual-row"><input id="manual-code" placeholder="Ví dụ: HS0001" autocomplete="off" autocapitalize="characters" maxlength="20"><button type="submit">Điểm danh</button></div>
+        </form>
+        <h2 class="gap">Lượt quét gần đây</h2>
+        <ul id="recent-scans" class="rows"></ul>
+        <details id="camera-help">
+          <summary>Camera không hoạt động?</summary>
+          <ol class="help-list">
+            <li>Khi trình duyệt hỏi quyền camera, chọn <b>Cho phép</b>. Nếu đã lỡ chặn: bấm biểu tượng ổ khóa cạnh địa chỉ web, bật lại Camera rồi tải lại trang.</li>
+            <li>Chỉ dùng được khi mở bằng địa chỉ https (trang GitHub Pages đúng địa chỉ).</li>
+            <li>Đóng các ứng dụng khác đang dùng camera (Zalo, Zoom, trang web khác).</li>
+            <li>Đưa thẻ cách camera 15–25 cm, đủ sáng, không chói. Thẻ nhăn hoặc mờ thì nhập mã thủ công ở trên.</li>
+            <li>Vẫn không được: thử trình duyệt khác (Chrome hoặc Safari) hoặc điểm danh tay ở tab Có mặt / Vắng.</li>
+          </ol>
+        </details>
       </section>
 
       <section id="tab-list" class="card" hidden>
@@ -210,7 +233,15 @@
           <datalist id="class-options"></datalist>
         </details>
         <div class="card">
-          <input id="search" type="search" placeholder="Tìm theo tên, mã, lớp">
+          <label class="sr-only" for="search">Tìm học sinh</label>
+          <input id="search" type="search" placeholder="Tìm theo tên, mã, lớp (phím tắt: /)">
+          <div class="tbl-tools">
+            <label>Lớp <select id="st-class"></select></label>
+            <label>Trạng thái <select id="st-status"><option value="">Tất cả</option><option value="active">Đang sinh hoạt</option><option value="inactive">Đã ngưng</option></select></label>
+            <label>Sắp xếp <select id="st-sort"><option value="code">Mã học sinh</option><option value="name">Tên A-Z</option><option value="class">Lớp</option><option value="newest">Mã mới nhất trước</option></select></label>
+            <label>Số dòng <select id="st-size"><option>25</option><option>50</option><option>100</option><option value="0">Tất cả</option></select></label>
+          </div>
+          <p id="st-info" class="muted" aria-live="polite"></p>
           <div class="need-edit">
             <label>In thẻ theo lớp
               <select id="print-class"></select>
@@ -220,6 +251,11 @@
           <button id="print-all" class="ghost need-edit">In thẻ các em đang hiện</button>
           <button id="export-students" class="ghost need-edit">Xuất Excel danh sách học sinh</button>
           <ul id="student-list" class="rows"></ul>
+          <div id="st-pager" class="pager" hidden>
+            <button id="st-prev" type="button" class="ghost">Trang trước</button>
+            <span id="st-page" class="muted"></span>
+            <button id="st-next" type="button" class="ghost">Trang sau</button>
+          </div>
         </div>
       </section>
 
