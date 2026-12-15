@@ -185,8 +185,10 @@
       </section>
 
       <section id="tab-students" hidden>
-        <form id="student-form" class="card need-edit">
-          <h2 id="form-title">Thêm học sinh</h2>
+        <div class="toolbar need-edit"><button id="add-student-btn" type="button">+ Thêm học sinh</button></div>
+        <div id="drawer-overlay" hidden></div>
+        <form id="student-form" class="card need-edit" role="dialog" aria-labelledby="form-title">
+          <div class="drawer-head"><h2 id="form-title">Thêm học sinh</h2><button type="button" id="form-close" class="ghost drawer-x" aria-label="Đóng biểu mẫu">×</button></div>
           <label>Tên thánh <input id="saint"></label>
           <label>Họ và tên <input id="name" required></label>
           <label>Ngày sinh <input id="birth" type="date"></label>

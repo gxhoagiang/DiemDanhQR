@@ -390,3 +390,18 @@ button:disabled { cursor: not-allowed; }
   .manual-row { flex-direction: column; }
   .manual-row button { width: 100%; }
 }
+
+/* Ngăn trượt thêm/sửa học sinh */
+.toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.toolbar button { width: auto; margin: 0; }
+#student-form:not(.open) { display: none !important; }
+#student-form.open { position: fixed; z-index: 40; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); max-height: none; margin: 0; border-radius: 18px 0 0 18px; overflow-y: auto; display: grid; animation: drawer-in .2s ease-out; }
+#drawer-overlay { position: fixed; inset: 0; z-index: 35; background: #0f1d3880; }
+#drawer-overlay[hidden] { display: none; }
+.drawer-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.drawer-head h2 { margin: 0; }
+.drawer-x { width: 40px; min-height: 40px; margin: 0; padding: 0; font-size: 24px; line-height: 1; }
+@keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #student-form.open { animation: none; } }
+@media (max-width: 700px) { #student-form.open { width: 100vw; border-radius: 0; padding-bottom: 90px; } }
+#student-form.open { align-content: start; gap: 0 14px; }

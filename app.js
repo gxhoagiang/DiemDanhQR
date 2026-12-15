@@ -628,6 +628,21 @@ $("search").addEventListener("input", () => { stView.page = 0; renderStudents();
 $("st-prev").addEventListener("click", () => { stView.page--; renderStudents(); $("student-list").scrollIntoView({ block: "start" }); });
 $("st-next").addEventListener("click", () => { stView.page++; renderStudents(); $("student-list").scrollIntoView({ block: "start" }); });
 
+// Biểu mẫu thêm/sửa học sinh nằm trong ngăn trượt bên phải
+let formDirty = false;
+function openForm() {
+  $("student-form").classList.add("open");
+  $("drawer-overlay").hidden = false;
+  formDirty = false;
+  setTimeout(() => $("name").focus(), 50);
+}
+function closeForm(ask) {
+  if (ask && formDirty && !confirm("Bạn đã nhập dở thông tin chưa lưu. Đóng và bỏ phần đã nhập?")) return;
+  $("student-form").classList.remove("open");
+  $("drawer-overlay").hidden = true;
+  formDirty = false;
+  resetForm();
+}
 // Đưa biểu mẫu về chế độ "thêm mới"
 function resetForm() {
   editing = null;
@@ -637,7 +652,14 @@ function resetForm() {
   $("cancel-edit").hidden = true;
 }
 
-$("cancel-edit").addEventListener("click", resetForm);
+$("cancel-edit").addEventListener("click", () => closeForm(true));
+$("add-student-btn").addEventListener("click", () => { resetForm(); openForm(); });
+$("form-close").addEventListener("click", () => closeForm(true));
+$("drawer-overlay").addEventListener("click", () => closeForm(true));
+$("student-form").addEventListener("input", () => (formDirty = true));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("student-form").classList.contains("open")) closeForm(true); });
+// Cảnh báo khi tải lại / đóng tab lúc đang nhập dở
+window.addEventListener("beforeunload", (e) => { if (formDirty && $("student-form").classList.contains("open")) { e.preventDefault(); e.returnValue = ""; } });
 
 $("student-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -659,7 +681,7 @@ $("student-form").addEventListener("submit", async (e) => {
     ? db.from("students").update(info).eq("id", editing.id)
     : db.from("students").insert(info);
   const student = await run(query.select().single());
-  resetForm();
+  closeForm(false);
   await loadStudents();
   renderAttendance();
   await openDetail(student); // hiện thẻ QR
@@ -679,7 +701,7 @@ $("detail-edit").addEventListener("click", () => {
   $("save-btn").textContent = "Lưu thay đổi";
   $("cancel-edit").hidden = false;
   $("detail").close();
-  $("student-form").scrollIntoView();
+  openForm();
 });
 
 $("export-students").addEventListener("click", () => {
