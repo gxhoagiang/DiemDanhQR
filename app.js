@@ -159,7 +159,9 @@ async function showScreen() {
     await loadStudents();
     await loadHolidays();
     await loadMasses();
-    if (!canEdit()) document.querySelector('[data-tab="list"]').click();
+    $("today-text").textContent = new Date().toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric", year: "numeric" });
+    try { if (localStorage.getItem("sidebarCollapsed") === "1") document.body.classList.add("sb-collapsed"); } catch { /* bỏ qua */ }
+    document.querySelector('#sidebar [data-tab="dashboard"]').click();
   }
 }
 
@@ -2515,9 +2517,13 @@ document.querySelectorAll("[data-tab]").forEach((button) => {
   button.addEventListener("click", async () => {
     const tab = button.dataset.tab;
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b === button));
-    ["scan", "list", "students", "grades", "stats", "holidays", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
+    document.querySelectorAll("[data-go]").forEach((b) => b.classList.toggle("active", b.dataset.go === tab));
+    $("page-title").textContent = button.querySelector("span").textContent;
+    openMenu(false);
+    ["dashboard", "scan", "list", "students", "grades", "stats", "holidays", "accounts"].forEach((name) => ($("tab-" + name).hidden = name !== tab));
     $("mass-box").hidden = tab !== "scan" && tab !== "list";
     if (tab !== "scan") await stopCamera();
+    if (tab === "dashboard") await loadDashboard();
     if (tab === "list") { await loadStudents(); await loadAttendance(); }
     if (tab === "accounts") { await loadAccounts(); await loadAudit().catch(() => {}); }
     if (tab === "stats") { await loadMasses(massId()); await loadStats(); }
@@ -2525,6 +2531,194 @@ document.querySelectorAll("[data-tab]").forEach((button) => {
     if (tab === "holidays") await openHolidays();
   });
 });
+
+// ===== 6b. Tổng quan (v16): chỉ ĐỌC dữ liệu có sẵn, không ghi gì vào database =====
+let dashRun = 0;
+const SVGNS = "http://www.w3.org/2000/svg";
+function svgEl(tag, attrs = {}, text) {
+  const node = document.createElementNS(SVGNS, tag);
+  Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const emptyBox = (text) => el("p", text, "empty");
+const shortDay = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+
+// Biểu đồ cột: items = [{ label, value, total }]; cột đậm = có mặt, nền nhạt = số em phải tham dự
+function drawBars(box, items) {
+  if (!items.length) return box.replaceChildren(emptyBox("Chưa có dữ liệu để vẽ."));
+  const W = 360, H = 170, top = 18, bottom = 30, gap = 8;
+  const bw = Math.min(40, (W - gap * (items.length + 1)) / items.length);
+  const max = Math.max(1, ...items.map((i) => Math.max(i.value, i.total || 0)));
+  const sv = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Biểu đồ cột" });
+  const x0 = (W - items.length * bw - (items.length - 1) * gap) / 2;
+  items.forEach((it, i) => {
+    const x = x0 + i * (bw + gap);
+    const h = (n) => ((H - top - bottom) * n) / max;
+    if (it.total) sv.append(svgEl("rect", { x, y: H - bottom - h(it.total), width: bw, height: h(it.total), rx: 5, fill: "#e1e7f2" }));
+    sv.append(svgEl("rect", { x, y: H - bottom - h(it.value), width: bw, height: Math.max(h(it.value), it.value ? 2 : 0), rx: 5, fill: "#1f3a68" }));
+    sv.append(svgEl("text", { x: x + bw / 2, y: H - bottom - h(Math.max(it.value, it.total || 0)) - 5, "text-anchor": "middle", "font-weight": "600" }, String(it.value)));
+    sv.append(svgEl("text", { x: x + bw / 2, y: H - 12, "text-anchor": "middle" }, it.label));
+  });
+  sv.append(svgEl("line", { x1: 0, x2: W, y1: H - bottom, y2: H - bottom, stroke: "#d3d9e5" }));
+  box.replaceChildren(sv);
+}
+
+function drawDonut(box, present, absent, rateText) {
+  const total = present + absent;
+  if (!total) return box.replaceChildren(emptyBox("Chưa có buổi nào đã diễn ra."));
+  const pct = (present / total) * 100;
+  const sv = svgEl("svg", { viewBox: "0 0 40 40", role: "img", "aria-label": `Có mặt ${present}, vắng ${absent}` });
+  sv.append(svgEl("circle", { cx: 20, cy: 20, r: 15.9155, fill: "none", stroke: "#e1e7f2", "stroke-width": 6 }));
+  sv.append(svgEl("circle", { cx: 20, cy: 20, r: 15.9155, fill: "none", stroke: "#1e7d4f", "stroke-width": 6, "stroke-dasharray": `${pct} ${100 - pct}`, "stroke-dashoffset": 25 }));
+  const mid = svgEl("text", { x: 20, y: 22, "text-anchor": "middle", "font-size": 7, "font-weight": "700", fill: "#1f3a68" }, rateText);
+  mid.style.fill = "#1f3a68"; mid.style.fontSize = "7px";
+  sv.append(mid);
+  const legend = el("div", "", "legend");
+  [["#1e7d4f", `Có mặt: ${present}`], ["#e1e7f2", `Vắng: ${absent}`]].forEach(([color, text]) => {
+    const row = el("span", text);
+    const dot = document.createElement("i"); dot.style.background = color;
+    row.prepend(dot);
+    legend.append(row);
+  });
+  box.replaceChildren(sv, legend);
+}
+
+function drawHBars(box, items) {
+  if (!items.length) return box.replaceChildren(emptyBox("Chưa có dữ liệu."));
+  box.replaceChildren(...items.map((it) => {
+    const row = el("div", "", "hbar");
+    const track = el("div", "", "track"), fill = el("div", "", "fill");
+    fill.style.width = it.pct + "%";
+    track.append(fill);
+    row.append(el("span", it.label), track, el("b", it.pct + "%"));
+    return row;
+  }));
+}
+
+function statCard(label, value, note) {
+  const box = el("div", "", "stat");
+  box.append(el("small", label), el("b", String(value)));
+  if (note) box.append(el("em", note));
+  return box;
+}
+
+async function loadDashboard() {
+  const mine = ++dashRun;
+  const hour = new Date().getHours();
+  $("dash-hello").textContent = (hour < 11 ? "Chào buổi sáng" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối") + ", " + ROLE_NAMES[role];
+  $("dash-sub").textContent = "Giáo xứ Hòa Giang";
+  $("dash-stats").replaceChildren(...[0, 1, 2, 3].map(() => { const d = el("div", "", "stat skel"); d.style.height = "86px"; return d; }));
+  if (!(await ensureHolidays())) {
+    $("dash-stats").replaceChildren(emptyBox("Chưa tải được ngày nghỉ nên chưa tính số liệu (tránh tính sai). Bấm Thử lại ở thanh cảnh báo."));
+    return;
+  }
+  await loadStudents();
+  const now = today();
+  const active = students.filter((s) => s.active);
+  const classNames = [...new Set(active.map((s) => s.class_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
+  const real = masses.filter(countable);
+  const started = real.filter((m) => m.mass_date <= now).sort((a, b) => b.mass_date.localeCompare(a.mass_date) || b.id - a.id);
+  const recent = started.slice(0, 8);
+  const rows = recent.length ? await fetchAll(() => db.from("attendance").select("student_id, mass_id, scanned_at, scanned_by").in("mass_id", recent.map((m) => m.id))) : [];
+  if (mine !== dashRun) return;
+
+  const byMass = new Map(recent.map((m) => [m.id, new Set()]));
+  rows.forEach((r) => byMass.get(r.mass_id)?.add(r.student_id));
+  const perMass = recent.map((m) => {
+    const eligible = active.filter((s) => isEligible(s, m));
+    const went = eligible.filter((s) => byMass.get(m.id).has(s.id));
+    return { m, eligible, went };
+  });
+  // Chuyên cần chỉ tính buổi đã kết thúc (giống tab Thống kê), buổi đang diễn ra chưa tính
+  const done = perMass.filter((p) => isClosed(p.m));
+  const sumElig = done.reduce((n, p) => n + p.eligible.length, 0);
+  const sumWent = done.reduce((n, p) => n + p.went.length, 0);
+  const rate = sumElig ? Math.round((sumWent / sumElig) * 100) : null;
+  const thisMonth = real.filter((m) => m.mass_date.startsWith(now.slice(0, 7))).length;
+  const inactive = students.length - active.length;
+
+  $("dash-stats").replaceChildren(
+    statCard("Học sinh đang học", active.length, inactive ? `${inactive} em đã nghỉ` : ""),
+    statCard("Số lớp", classNames.length),
+    statCard("Buổi sinh hoạt", real.length, `${thisMonth} buổi trong tháng này`),
+    statCard("Chuyên cần", rate === null ? "—" : rate + "%", done.length ? `${done.length} buổi đã kết thúc gần nhất` : "Chưa có buổi nào kết thúc"),
+  );
+
+  // Xu hướng: cột đậm = có mặt, nền nhạt = số em phải tham dự
+  const chrono = [...perMass].reverse();
+  drawBars($("dash-trend"), chrono.map((p) => ({ label: shortDay(p.m.mass_date) + " " + KIND_TAG[kindOf(p.m)], value: p.went.length, total: p.eligible.length })));
+  $("dash-trend-note").textContent = recent.length ? "Cột đậm: số em có mặt. Nền nhạt: số em phải tham dự." : "";
+
+  // Buổi gần nhất
+  const last = perMass[0];
+  if (last) {
+    const absent = last.eligible.length - last.went.length;
+    $("dash-donut-note").textContent = `${showDate(last.m.mass_date)} · ${KIND_TAG[kindOf(last.m)]} · ${last.m.title}${isClosed(last.m) ? "" : " (đang diễn ra)"}`;
+    drawDonut($("dash-donut"), last.went.length, absent, last.eligible.length ? Math.round((last.went.length / last.eligible.length) * 100) + "%" : "");
+  } else {
+    $("dash-donut-note").textContent = "";
+    drawDonut($("dash-donut"), 0, 0, "");
+  }
+
+  // So sánh lớp (trong các buổi gần nhất ở trên)
+  $("dash-class-note").textContent = recent.length ? `Tỷ lệ có mặt trong ${recent.length} buổi gần nhất` : "";
+  drawHBars($("dash-class"), classNames.map((name) => {
+    let e = 0, w = 0;
+    perMass.forEach((p) => { e += p.eligible.filter((s) => s.class_name === name).length; w += p.went.filter((s) => s.class_name === name).length; });
+    return { label: name, pct: e ? Math.round((w / e) * 100) : 0, e };
+  }).filter((i) => i.e).sort((a, b) => b.pct - a.pct));
+
+  // Số buổi theo tháng (6 tháng gần nhất có buổi)
+  const months = {};
+  real.forEach((m) => { const k = m.mass_date.slice(0, 7); months[k] = (months[k] || 0) + 1; });
+  drawBars($("dash-month"), Object.keys(months).sort().slice(-6).map((k) => ({ label: k.slice(5) + "/" + k.slice(2, 4), value: months[k] })));
+
+  // Vừa quét: của buổi gần nhất
+  const byId = new Map(students.map((s) => [s.id, s]));
+  const scans = rows.filter((r) => last && r.mass_id === last.m.id).sort((a, b) => b.scanned_at.localeCompare(a.scanned_at)).slice(0, 6);
+  $("dash-scans").replaceChildren(...(scans.length ? scans.map((r) => {
+    const li = el("li"), info = el("span", byId.has(r.student_id) ? fullName(byId.get(r.student_id)) : "(không rõ)");
+    info.append(el("small", `${byId.get(r.student_id)?.class_name || ""} · ${r.scanned_by || ""}`));
+    li.append(info, el("small", new Date(r.scanned_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }), "muted"));
+    return li;
+  }) : [emptyBox("Chưa có lượt quét nào ở buổi gần nhất.")]));
+
+  // Buổi sắp tới
+  const soon = masses.filter((m) => m.mass_date > now).sort((a, b) => a.mass_date.localeCompare(b.mass_date) || a.id - b.id).slice(0, 5);
+  $("dash-upcoming").replaceChildren(...(soon.length ? soon.map((m) => {
+    const li = el("li"), info = el("span", m.title);
+    info.append(el("small", showDate(m.mass_date) + (holidayOn(m.mass_date) ? " · ngày nghỉ toàn bộ" : "")));
+    li.append(info, el("b", KIND_TAG[kindOf(m)], "tag"));
+    return li;
+  }) : [emptyBox("Chưa có buổi nào sắp tới. Tạo buổi ở tab Quét thẻ.")]));
+
+  // Thao tác quản trị gần đây (chỉ Admin đọc được audit_log)
+  if (role === "admin") {
+    const audit = await db.from("audit_log").select("*").order("id", { ascending: false }).limit(5);
+    if (mine !== dashRun) return;
+    $("dash-audit").replaceChildren(...(!audit.error && audit.data.length ? audit.data.map((r) => {
+      const li = el("li"), info = el("span", `${ACTIONS[r.action] || r.action} ${TABLES[r.table_name] || r.table_name} ${r.row_id}`);
+      info.append(el("small", `${new Date(r.at).toLocaleString("vi-VN")} · ${r.email || "(không rõ)"}`));
+      li.append(info);
+      return li;
+    }) : [emptyBox(audit.error ? "Chưa đọc được nhật ký." : "Chưa có thao tác nào.")]));
+  }
+}
+
+// ===== Thanh bên (v16) =====
+const SB_KEY = "sidebarCollapsed";
+function setSidebar(collapsed) {
+  document.body.classList.toggle("sb-collapsed", collapsed);
+  try { localStorage.setItem(SB_KEY, collapsed ? "1" : "0"); } catch { /* bỏ qua */ }
+}
+const openMenu = (open) => { document.body.classList.toggle("sb-open", open); $("sb-overlay").hidden = !open; };
+$("sb-toggle").addEventListener("click", () => setSidebar(!document.body.classList.contains("sb-collapsed")));
+$("menu-btn").addEventListener("click", () => openMenu(true));
+$("bottom-menu").addEventListener("click", () => openMenu(true));
+$("sb-overlay").addEventListener("click", () => openMenu(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") openMenu(false); });
+document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => document.querySelector(`#sidebar [data-tab="${b.dataset.go}"]`).click()));
 
 // ===== 7. Khởi động =====
 $("mass-date").value = today();
