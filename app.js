@@ -2735,12 +2735,27 @@ async function loadDashboard(silent = false) {
   }
 }
 
+// Rút gọn danh sách: chỉ hiện `limit` dòng đầu, còn lại bấm "Xem thêm"
+function fillList(ul, items, limit, emptyText) {
+  if (!items.length) return ul.replaceChildren(el("li", emptyText, "empty"));
+  const lis = items.map((li, i) => { if (i >= limit) li.hidden = true; return li; });
+  if (items.length > limit) {
+    const more = el("li"), btn = el("button", `Xem thêm (${items.length - limit})`, "ghost");
+    btn.type = "button";
+    btn.addEventListener("click", () => { lis.forEach((li) => (li.hidden = false)); more.remove(); });
+    more.append(btn);
+    lis.push(more);
+  }
+  ul.replaceChildren(...lis);
+}
+const weekdayDate = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric", year: "numeric" });
+
 async function loadDashboardInner(silent) {
   const mine = ++dashRun;
   const hour = new Date().getHours();
   $("dash-hello").textContent = (hour < 11 ? "Chào buổi sáng" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối") + ", " + ROLE_NAMES[role];
   $("dash-sub").textContent = "Giáo xứ Hòa Giang";
-  if (!silent) $("dash-stats").replaceChildren(...[0, 1, 2, 3].map(() => { const d = el("div", "", "stat skel"); d.style.height = "86px"; return d; }));
+  if (!silent) $("dash-stats").replaceChildren(...[0, 1, 2, 3].map(() => { const d = el("div", "", "stat skel"); d.style.height = "96px"; return d; }));
   if (!(await ensureHolidays())) {
     $("dash-stats").replaceChildren(emptyBox("Chưa tải được ngày nghỉ nên chưa tính số liệu (tránh tính sai). Bấm Thử lại ở thanh cảnh báo."));
     return;
@@ -2748,7 +2763,14 @@ async function loadDashboardInner(silent) {
   await loadStudents();
   const now = today();
   const active = students.filter((s) => s.active);
-  const classNames = [...new Set(active.map((s) => s.class_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
+
+  // Bộ chọn buổi và lớp của Tổng quan dùng chung lựa chọn với trang Quét thẻ / Có mặt-Vắng
+  const copyOptions = (from, to) => { to.replaceChildren(...[...from.children].map((c) => c.cloneNode(true))); to.value = from.value; };
+  copyOptions($("mass-select"), $("dash-mass"));
+  copyOptions($("class-filter"), $("dash-class-sel"));
+  const scope = $("class-filter").value;
+  const sel = masses.find((m) => m.id === massId());
+
   const real = masses.filter(countable);
   const started = real.filter((m) => m.mass_date <= now).sort((a, b) => b.mass_date.localeCompare(a.mass_date) || b.id - a.id);
   const period = $("dash-period").value;
@@ -2757,61 +2779,101 @@ async function loadDashboardInner(silent) {
   const recent = (period[0] === "n" ? started.slice(0, Number(period.slice(1)))
     : period === "y" ? started.filter((m) => m.mass_date >= yearStart)
     : started.filter((m) => m.mass_date >= daysAgo(Number(period.slice(1))))).slice(0, 60);
-  const rows = recent.length ? await fetchAll(() => db.from("attendance").select("student_id, mass_id, scanned_at, scanned_by").in("mass_id", recent.map((m) => m.id))) : [];
+  const ids = [...new Set([...recent.map((m) => m.id), ...(sel ? [sel.id] : [])])];
+  const rows = ids.length ? await fetchAll(() => db.from("attendance").select("student_id, mass_id, scanned_at, scanned_by").in("mass_id", ids)) : [];
   if (mine !== dashRun) return;
 
-  const byMass = new Map(recent.map((m) => [m.id, new Set()]));
+  const byMass = new Map(ids.map((id) => [id, new Set()]));
   rows.forEach((r) => byMass.get(r.mass_id)?.add(r.student_id));
-  const perMass = recent.map((m) => {
-    const eligible = active.filter((s) => isEligible(s, m));
+  const build = (m, onlyClass) => {
+    const eligible = active.filter((s) => isEligible(s, m) && (!onlyClass || s.class_name === onlyClass));
     const went = eligible.filter((s) => byMass.get(m.id).has(s.id));
     return { m, eligible, went, eligSet: new Set(eligible.map((s) => s.id)), wentSet: new Set(went.map((s) => s.id)) };
-  });
-  // Chuyên cần chỉ tính buổi đã kết thúc (giống tab Thống kê), buổi đang diễn ra chưa tính
+  };
+  const perMass = recent.map((m) => build(m, ""));
   const done = perMass.filter((p) => isClosed(p.m));
-  const sumElig = done.reduce((n, p) => n + p.eligible.length, 0);
-  const sumWent = done.reduce((n, p) => n + p.went.length, 0);
-  const rate = sumElig ? Math.round((sumWent / sumElig) * 100) : null;
-  const thisMonth = real.filter((m) => m.mass_date.startsWith(now.slice(0, 7))).length;
-  const inactive = students.length - active.length;
+  const pctOf = (n, d) => (d ? Math.round((n / d) * 100) : 0);
 
-  $("dash-stats").replaceChildren(
-    statCard("Học sinh đang học", active.length, inactive ? `${inactive} em đã nghỉ` : ""),
-    statCard("Số lớp", classNames.length),
-    statCard("Buổi sinh hoạt", real.length, `${thisMonth} buổi trong tháng này`),
-    statCard("Chuyên cần", rate === null ? "—" : rate + "%", done.length ? `${done.length} buổi đã kết thúc gần nhất` : "Chưa có buổi nào kết thúc"),
-  );
-
-  // Xu hướng: cột đậm = có mặt, nền nhạt = số em phải tham dự
-  const chrono = [...perMass].reverse();
-  drawBars($("dash-trend"), chrono.map((p) => ({ label: shortDay(p.m.mass_date) + " " + KIND_TAG[kindOf(p.m)], value: p.went.length, total: p.eligible.length })));
-  $("dash-trend-note").textContent = recent.length ? "Cột đậm: số em có mặt. Nền nhạt: số em phải tham dự." : "";
-
-  // Buổi gần nhất
-  const last = perMass[0];
-  if (last) {
-    const absent = last.eligible.length - last.went.length;
-    $("dash-donut-note").textContent = `${showDate(last.m.mass_date)} · ${KIND_TAG[kindOf(last.m)]} · ${last.m.title}${isClosed(last.m) ? "" : " (đang diễn ra)"}`;
-    drawDonut($("dash-donut"), last.went.length, absent, last.eligible.length ? Math.round((last.went.length / last.eligible.length) * 100) + "%" : "");
+  // ----- Buổi đang chọn: thông tin + 4 thẻ số liệu -----
+  const info = $("dash-mass-info");
+  if (!sel) {
+    info.replaceChildren(el("p", "Chưa có buổi sinh hoạt nào. Hãy tạo buổi ở mục Quét thẻ để bắt đầu điểm danh.", "empty"));
+    $("dash-stats").replaceChildren();
   } else {
-    $("dash-donut-note").textContent = "";
-    drawDonut($("dash-donut"), 0, 0, "");
+    const cur = build(sel, scope);
+    const closed = isClosed(sel);
+    const statusText = closed ? "Đã kết thúc" : sel.mass_date > now ? "Sắp diễn ra" : "Đang diễn ra";
+    const hol = holidayOn(sel.mass_date);
+    const absent = cur.eligible.length - cur.went.length;
+    const head = el("div", "", "mi-main");
+    head.append(el("b", `${weekdayDate(sel.mass_date)} · ${sel.title}`), el("span", statusText, "tag " + (closed ? "" : sel.mass_date > now ? "" : "present")));
+    const sub = el("p", `${kindOf(sel) === "Lễ" ? "Thánh lễ" : "Giáo lý"} · Phạm vi: ${scope || "tất cả các lớp"} · Đã điểm danh ${cur.went.length}/${cur.eligible.length}` + (hol ? ` · Ngày nghỉ "${hol.title}": buổi này không tính vào thống kê` : ""), "muted");
+    info.replaceChildren(head, sub);
+    const card = (label, value, note, tab, filter, tone) => {
+      const b = el("button", "", "stat " + (tone || ""));
+      b.type = "button";
+      b.append(el("small", label), el("b", String(value)));
+      if (note) b.append(el("em", note));
+      b.addEventListener("click", () => {
+        document.querySelector(`#sidebar [data-tab="${tab}"]`).click();
+        if (filter) setTimeout(() => document.querySelector(`[data-filter="${filter}"]`)?.click(), 80);
+      });
+      return b;
+    };
+    const rate = pctOf(cur.went.length, cur.eligible.length);
+    // Chỉ tô màu cảnh báo khi buổi đã kết thúc (buổi đang diễn ra thì tỷ lệ còn tăng)
+    const rateCard = el("div", "", "stat " + (cur.eligible.length && closed ? (rate >= 80 ? "good" : rate >= 60 ? "warn" : "bad") : ""));
+    rateCard.append(el("small", "Tỷ lệ chuyên cần"), el("b", cur.eligible.length ? rate + "%" : "—"));
+    const bar = el("div", "", "meter"), fill = el("div", "");
+    fill.style.width = rate + "%";
+    bar.append(fill);
+    rateCard.append(bar, el("em", cur.eligible.length ? `${cur.went.length} trên ${cur.eligible.length} em` : "Chưa có em nào thuộc phạm vi này"));
+    $("dash-stats").replaceChildren(
+      card("Tổng số học sinh", cur.eligible.length, scope ? `Lớp ${scope}` : `${active.length} em đang sinh hoạt`, "students"),
+      card("Có mặt", cur.went.length, "Bấm để xem danh sách", "list", "present", "good"),
+      card(closed ? "Vắng mặt" : "Chưa quét", absent, closed ? "Bấm để xem danh sách" : "Buổi chưa kết thúc nên chưa tính là vắng", "list", "absent", closed && absent ? "bad" : ""),
+      rateCard,
+    );
   }
 
-  // So sánh lớp (trong các buổi gần nhất ở trên)
-  $("dash-class-note").textContent = recent.length ? `Tỷ lệ có mặt trong ${recent.length} buổi gần nhất` : "";
-  drawHBars($("dash-class"), classNames.map((name) => {
+  // ----- Lớp cần chú ý: thấp nhất xếp trên, có chữ cảnh báo (không chỉ màu) -----
+  const classNames = [...new Set(active.map((s) => s.class_name).filter(Boolean))];
+  const classRates = classNames.map((name) => {
     let e = 0, w = 0;
-    perMass.forEach((p) => { e += p.eligible.filter((s) => s.class_name === name).length; w += p.went.filter((s) => s.class_name === name).length; });
-    return { label: name, pct: e ? Math.round((w / e) * 100) : 0, e };
-  }).filter((i) => i.e).sort((a, b) => b.pct - a.pct));
+    done.forEach((p) => { e += p.eligible.filter((s) => s.class_name === name).length; w += p.went.filter((s) => s.class_name === name).length; });
+    return { label: name, pct: pctOf(w, e), e };
+  }).filter((i) => i.e).sort((a, b) => a.pct - b.pct || a.label.localeCompare(b.label, "vi", { numeric: true }));
+  $("dash-class-note").textContent = done.length ? `Tỷ lệ có mặt trong ${done.length} buổi đã kết thúc. Lớp thấp nhất ở trên.` : "";
+  if (!done.length) $("dash-class").replaceChildren(emptyBox("Chưa có buổi nào kết thúc trong khoảng thời gian này nên chưa so sánh được."));
+  else {
+    drawHBars($("dash-class"), classRates);
+    $("dash-class").querySelectorAll(".hbar").forEach((row, i) => {
+      const p = classRates[i].pct;
+      row.classList.add(p < 60 ? "low" : p < 80 ? "mid" : "ok");
+      if (p < 60) row.querySelector("span").append(el("small", " · cần chú ý", "flag"));
+    });
+    const worst = classRates[0];
+    if (worst && worst.pct < 60 && sel) info.append(el("p", `⚠ Lớp cần chú ý: ${worst.label} (${worst.pct}% có mặt)`, "attn"));
+  }
 
-  // Số buổi theo tháng (6 tháng gần nhất có buổi)
+  // ----- Xu hướng: chỉ vẽ khi có từ 2 buổi -----
+  const chrono = [...perMass].reverse();
+  if (chrono.length < 2) {
+    $("dash-trend").replaceChildren(emptyBox("Cần ít nhất 2 buổi trong khoảng thời gian đã chọn để vẽ xu hướng."));
+    $("dash-trend-note").textContent = "";
+  } else {
+    drawBars($("dash-trend"), chrono.map((p) => ({ label: shortDay(p.m.mass_date) + " " + KIND_TAG[kindOf(p.m)], value: p.went.length, total: p.eligible.length })));
+    $("dash-trend-note").textContent = "Cột đậm: số em có mặt. Nền nhạt: số em phải tham dự. Đơn vị: học sinh.";
+  }
+
+  // ----- Số buổi theo tháng (nằm trong mục thu gọn) -----
   const months = {};
   real.forEach((m) => { const k = m.mass_date.slice(0, 7); months[k] = (months[k] || 0) + 1; });
-  drawBars($("dash-month"), Object.keys(months).sort().slice(-6).map((k) => ({ label: k.slice(5) + "/" + k.slice(2, 4), value: months[k] })));
+  const mk = Object.keys(months).sort().slice(-6);
+  if (mk.length < 2) $("dash-month").replaceChildren(emptyBox("Chưa đủ dữ liệu: cần buổi sinh hoạt ở ít nhất 2 tháng."));
+  else drawBars($("dash-month"), mk.map((k) => ({ label: k.slice(5) + "/" + k.slice(2, 4), value: months[k] })));
 
-  // Học sinh cần quan tâm: vắng liên tiếp từ 3 buổi đã kết thúc trở lên
+  // ----- Học sinh cần quan tâm: vắng liên tiếp từ 3 buổi đã kết thúc -----
   const care = active.map((s) => {
     let streak = 0;
     for (const p of done) {
@@ -2820,47 +2882,51 @@ async function loadDashboardInner(silent) {
       streak++;
     }
     return { s, streak };
-  }).filter((x) => x.streak >= 3).sort((a, b) => b.streak - a.streak).slice(0, 10);
-  $("dash-care-note").textContent = done.length < 3 ? "Cần ít nhất 3 buổi đã kết thúc trong khoảng thời gian đang chọn để xét." : "Vắng từ 3 buổi liên tiếp trở lên (tính trong khoảng thời gian đang chọn).";
-  $("dash-care").replaceChildren(...(care.length ? care.map(({ s, streak }) => {
-    const li = el("li"), info = el("span", fullName(s));
-    info.append(el("small", `${s.code} · ${s.class_name}`));
-    li.append(info, el("b", `Vắng ${streak} buổi`, "tag absent"));
+  }).filter((x) => x.streak >= 3).sort((a, b) => b.streak - a.streak).slice(0, 30);
+  $("dash-care-note").textContent = done.length < 3 ? "Cần ít nhất 3 buổi đã kết thúc trong khoảng thời gian đang chọn để xét." : "Vắng từ 3 buổi liên tiếp trở lên.";
+  fillList($("dash-care"), care.map(({ s, streak }) => {
+    const li = el("li"), who = el("span", fullName(s));
+    who.append(el("small", `${s.code} · ${s.class_name}`));
+    li.append(who, el("b", `Vắng ${streak} buổi`, "tag absent"));
     return li;
-  }) : [el("li", done.length < 3 ? "Chưa đủ dữ liệu." : "Không có em nào vắng liên tiếp từ 3 buổi.", "empty")]));
+  }), 4, done.length < 3 ? "Chưa đủ dữ liệu." : "Không có em nào vắng liên tiếp từ 3 buổi.");
 
-  // Vừa quét: của buổi gần nhất
+  // ----- Lượt quét gần đây của buổi đang chọn -----
   const byId = new Map(students.map((s) => [s.id, s]));
-  const scans = rows.filter((r) => last && r.mass_id === last.m.id).sort((a, b) => b.scanned_at.localeCompare(a.scanned_at)).slice(0, 6);
-  $("dash-scans").replaceChildren(...(scans.length ? scans.map((r) => {
-    const li = el("li"), info = el("span", byId.has(r.student_id) ? fullName(byId.get(r.student_id)) : "(không rõ)");
-    info.append(el("small", `${byId.get(r.student_id)?.class_name || ""} · ${r.scanned_by || ""}`));
-    li.append(info, el("small", new Date(r.scanned_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }), "muted"));
+  const scans = sel ? rows.filter((r) => r.mass_id === sel.id).sort((a, b) => b.scanned_at.localeCompare(a.scanned_at)).slice(0, 20) : [];
+  $("dash-scans-note").textContent = sel ? "Của buổi đang chọn." : "";
+  fillList($("dash-scans"), scans.map((r) => {
+    const li = el("li"), who = el("span", byId.has(r.student_id) ? fullName(byId.get(r.student_id)) : "(không rõ)");
+    who.append(el("small", `${byId.get(r.student_id)?.class_name || ""} · ${r.scanned_by || ""}`));
+    li.append(who, el("small", new Date(r.scanned_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }), "muted"));
     return li;
-  }) : [emptyBox("Chưa có lượt quét nào ở buổi gần nhất.")]));
+  }), 4, "Chưa có lượt quét nào ở buổi này.");
 
-  // Buổi sắp tới
-  const soon = masses.filter((m) => m.mass_date > now).sort((a, b) => a.mass_date.localeCompare(b.mass_date) || a.id - b.id).slice(0, 5);
-  $("dash-upcoming").replaceChildren(...(soon.length ? soon.map((m) => {
-    const li = el("li"), info = el("span", m.title);
-    info.append(el("small", showDate(m.mass_date) + (holidayOn(m.mass_date) ? " · ngày nghỉ toàn bộ" : "")));
-    li.append(info, el("b", KIND_TAG[kindOf(m)], "tag"));
+  // ----- Buổi sắp tới -----
+  const soon = masses.filter((m) => m.mass_date > now).sort((a, b) => a.mass_date.localeCompare(b.mass_date) || a.id - b.id).slice(0, 10);
+  fillList($("dash-upcoming"), soon.map((m) => {
+    const li = el("li"), who = el("span", m.title);
+    who.append(el("small", showDate(m.mass_date) + (holidayOn(m.mass_date) ? " · ngày nghỉ toàn bộ" : "")));
+    li.append(who, el("b", KIND_TAG[kindOf(m)], "tag"));
     return li;
-  }) : [emptyBox("Chưa có buổi nào sắp tới. Tạo buổi ở tab Quét thẻ.")]));
+  }), 3, "Chưa có buổi nào sắp tới. Tạo buổi ở mục Quét thẻ.");
 
-  // Thao tác quản trị gần đây (chỉ Admin đọc được audit_log)
+  // ----- Thao tác quản trị gần đây (chỉ Admin đọc được audit_log) -----
   if (role === "admin") {
-    const audit = await db.from("audit_log").select("*").order("id", { ascending: false }).limit(5);
+    const audit = await db.from("audit_log").select("*").order("id", { ascending: false }).limit(10);
     if (mine !== dashRun) return;
-    $("dash-audit").replaceChildren(...(!audit.error && audit.data.length ? audit.data.map((r) => {
-      const li = el("li"), info = el("span", `${ACTIONS[r.action] || r.action} ${TABLES[r.table_name] || r.table_name} ${r.row_id}`);
-      info.append(el("small", `${new Date(r.at).toLocaleString("vi-VN")} · ${r.email || "(không rõ)"}`));
-      li.append(info);
+    fillList($("dash-audit"), !audit.error ? audit.data.map((r) => {
+      const li = el("li"), who = el("span", `${ACTIONS[r.action] || r.action} ${TABLES[r.table_name] || r.table_name} ${r.row_id}`);
+      who.append(el("small", `${new Date(r.at).toLocaleString("vi-VN")} · ${r.email || "(không rõ)"}`));
+      li.append(who);
       return li;
-    }) : [emptyBox(audit.error ? "Chưa đọc được nhật ký." : "Chưa có thao tác nào.")]));
+    }) : [], 3, audit.error ? "Chưa đọc được nhật ký." : "Chưa có thao tác nào.");
   }
 }
 
+// Đổi buổi / lớp ở Tổng quan = đổi lựa chọn chung (trang Quét thẻ và Có mặt/Vắng cũng đổi theo)
+$("dash-mass").addEventListener("change", () => { $("mass-select").value = $("dash-mass").value; $("mass-select").dispatchEvent(new Event("change")); loadDashboard(); });
+$("dash-class-sel").addEventListener("change", () => { $("class-filter").value = $("dash-class-sel").value; $("class-filter").dispatchEvent(new Event("change")); loadDashboard(); });
 $("dash-period").addEventListener("change", () => { try { localStorage.setItem("dashPeriod", $("dash-period").value); } catch { /* bỏ qua */ } loadDashboard(); });
 $("dash-refresh").addEventListener("click", () => loadDashboard());
 try { const p = localStorage.getItem("dashPeriod"); if (p && [...$("dash-period").options].some((o) => o.value === p)) $("dash-period").value = p; } catch { /* bỏ qua */ }

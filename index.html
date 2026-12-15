@@ -125,30 +125,38 @@
 
       <!-- Tổng quan: chỉ đọc dữ liệu thật, không ghi gì vào database -->
       <section id="tab-dashboard" class="dash">
-        <div class="dash-hello card">
+        <div class="dash-head">
           <div><h2 id="dash-hello">Xin chào</h2><p id="dash-sub" class="muted"></p></div>
-          <div class="dash-actions"><button type="button" class="need-edit" data-go="scan">Mở quét thẻ</button><button type="button" class="ghost" data-go="list">Xem có mặt / vắng</button></div>
+          <div class="dash-scope">
+            <label>Buổi sinh hoạt <select id="dash-mass"></select></label>
+            <label>Phạm vi lớp <select id="dash-class-sel"></select></label>
+          </div>
+        </div>
+        <div id="dash-mass-info" class="mass-info" aria-live="polite"></div>
+        <div id="dash-stats" class="stat-grid"></div>
+        <div class="quick">
+          <button type="button" class="tile primary need-edit" data-go="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></svg><span><b>Quét thẻ QR</b><small>Điểm danh bằng camera hoặc nhập mã</small></span></button>
+          <button type="button" class="tile" data-go="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><span><b>Có mặt / Vắng</b><small>Xem danh sách của buổi đang chọn</small></span></button>
+          <button type="button" class="link-btn need-edit" data-go="scan">Tạo, sửa hoặc kết thúc buổi sinh hoạt</button>
         </div>
         <div class="dash-bar">
-          <label>Khoảng thời gian <select id="dash-period"><option value="n4">4 buổi gần nhất</option><option value="n8" selected>8 buổi gần nhất</option><option value="n16">16 buổi gần nhất</option><option value="d30">30 ngày qua</option><option value="d90">90 ngày qua</option><option value="y">Năm học này (từ 1/9)</option></select></label>
+          <label>Khoảng thời gian cho biểu đồ <select id="dash-period"><option value="n4">4 buổi gần nhất</option><option value="n8" selected>8 buổi gần nhất</option><option value="n16">16 buổi gần nhất</option><option value="d30">30 ngày qua</option><option value="d90">90 ngày qua</option><option value="y">Năm học này (từ 1/9)</option></select></label>
           <button id="dash-refresh" type="button" class="ghost">Làm mới</button>
           <span id="dash-updated" class="muted" aria-live="polite"></span>
         </div>
-        <div id="dash-stats" class="stat-grid"></div>
         <div class="dash-cols">
-          <div class="card"><h2>Chuyên cần các buổi gần đây</h2><p class="muted" id="dash-trend-note"></p><div id="dash-trend" class="chart"></div></div>
-          <div class="card"><h2>Buổi gần nhất</h2><p class="muted" id="dash-donut-note"></p><div id="dash-donut" class="chart donut-wrap"></div></div>
+          <div class="panel"><h2>Lớp cần chú ý</h2><p class="muted" id="dash-class-note"></p><div id="dash-class" class="chart"></div></div>
+          <div class="panel"><h2>Học sinh cần quan tâm</h2><p class="muted" id="dash-care-note"></p><ul id="dash-care" class="rows"></ul></div>
         </div>
         <div class="dash-cols">
-          <div class="card"><h2>So sánh các lớp</h2><p class="muted" id="dash-class-note"></p><div id="dash-class" class="chart"></div></div>
-          <div class="card"><h2>Số buổi theo tháng</h2><p class="muted">Không tính ngày nghỉ toàn bộ.</p><div id="dash-month" class="chart"></div></div>
+          <div class="panel"><h2>Xu hướng chuyên cần</h2><p class="muted" id="dash-trend-note"></p><div id="dash-trend" class="chart"></div></div>
+          <div class="panel"><h2>Vừa quét gần đây</h2><p class="muted" id="dash-scans-note"></p><ul id="dash-scans" class="rows"></ul></div>
         </div>
         <div class="dash-cols">
-          <div class="card"><h2>Vừa quét gần đây</h2><ul id="dash-scans" class="rows"></ul></div>
-          <div class="card"><h2>Buổi sắp tới</h2><ul id="dash-upcoming" class="rows"></ul></div>
+          <div class="panel"><h2>Buổi sắp tới</h2><ul id="dash-upcoming" class="rows"></ul></div>
+          <div class="panel need-admin"><h2>Thao tác quản trị gần đây</h2><ul id="dash-audit" class="rows"></ul></div>
         </div>
-        <div class="card"><h2>Học sinh cần quan tâm</h2><p class="muted" id="dash-care-note"></p><ul id="dash-care" class="rows"></ul></div>
-        <div class="card need-admin"><h2>Thao tác quản trị gần đây</h2><ul id="dash-audit" class="rows"></ul></div>
+        <details class="panel"><summary>Số buổi sinh hoạt theo tháng</summary><div id="dash-month" class="chart"></div></details>
       </section>
 
       <section id="tab-scan" class="card" hidden>

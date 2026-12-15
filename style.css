@@ -405,3 +405,62 @@ button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { #student-form.open { animation: none; } }
 @media (max-width: 700px) { #student-form.open { width: 100vw; border-radius: 0; padding-bottom: 90px; } }
 #student-form.open { align-content: start; gap: 0 14px; }
+
+/* ===== 13. Tổng quan thiết kế lại ===== */
+.dash-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 12px; }
+.dash-head h2 { margin: 0; font-size: 22px; }
+.dash-head p { margin: 2px 0 0; }
+.dash-scope { display: flex; gap: 12px; flex-wrap: wrap; }
+.dash-scope label { margin: 0; min-width: 200px; }
+.mass-info { background: white; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 12px; }
+.mass-info p { margin: 4px 0 0; font-size: 14px; }
+.mi-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mi-main b { font-size: 16px; }
+.mass-info .attn { color: var(--orange); font-weight: 600; }
+.panel { background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); min-width: 0; }
+.panel h2 { margin: 0 0 4px; font-size: 16px; }
+.panel > .muted { margin: 0 0 10px; font-size: 13px; }
+details.panel { margin-top: 14px; }
+details.panel summary { cursor: pointer; font-weight: 600; color: var(--main); }
+.dash-cols { margin-bottom: 14px; }
+button.stat { width: 100%; margin: 0; text-align: left; font: inherit; cursor: pointer; min-height: 0; }
+button.stat:hover { border-color: var(--main); }
+.stat { border-left: 4px solid var(--line); }
+.stat.good { border-left-color: var(--green); }
+.stat.warn { border-left-color: var(--orange); }
+.stat.bad { border-left-color: var(--red); }
+.stat.good b { color: var(--green); }
+.stat.bad b { color: var(--red); }
+.stat.warn b { color: var(--orange); }
+.stat b { font-size: 34px; }
+.meter { height: 8px; margin: 8px 0 4px; border-radius: 6px; background: #edf0f6; overflow: hidden; }
+.meter div { height: 100%; background: currentColor; }
+.stat.good .meter div { background: var(--green); }
+.stat.warn .meter div { background: var(--orange); }
+.stat.bad .meter div { background: var(--red); }
+.quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
+.tile { display: flex; align-items: center; gap: 14px; width: 100%; margin: 0; padding: 16px 18px; min-height: 72px; text-align: left; background: white; color: var(--main); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.tile:hover { border-color: var(--main); background: var(--main-soft); }
+.tile.primary { background: var(--main); color: white; border-color: var(--main); }
+.tile.primary:hover { background: var(--main-dark); }
+.tile svg { width: 30px; height: 30px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tile b { display: block; font-size: 17px; }
+.tile small { display: block; font-weight: 400; opacity: .85; font-size: 13px; }
+.link-btn { grid-column: 1 / -1; justify-self: start; width: auto; min-height: 36px; margin: 0; padding: 4px 2px; background: none; border: 0; color: var(--main); text-decoration: underline; font-size: 14px; font-weight: 500; }
+.hbar.low .fill { background: var(--red); }
+.hbar.mid .fill { background: var(--orange); }
+.hbar.ok .fill { background: var(--green); }
+.hbar .flag { color: var(--red); font-weight: 600; }
+.rows li[hidden] { display: none; }
+@media (max-width: 700px) {
+  .quick { grid-template-columns: 1fr; }
+  .dash-scope label { min-width: 0; flex: 1 1 140px; }
+  .stat b { font-size: 28px; }
+}
+button.stat { padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--line); background: white; color: var(--text); display: block; }
+button.stat.good { border-left-color: var(--green); }
+button.stat.bad { border-left-color: var(--red); }
+.stat { min-height: 104px; }
+.dash-bar { align-items: flex-end; }
+.dash-bar label { min-width: 0; width: min(260px, 100%); }
+.dash-bar .muted { align-self: center; }
