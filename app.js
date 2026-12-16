@@ -327,6 +327,12 @@ function showMassStatus() {
   const m = masses.find((x) => x.id === massId());
   const hol = m ? holidayOn(m.mass_date) : null;
   $("mass-status").textContent = m ? "Trạng thái: " + (hol ? `NGHỈ TOÀN BỘ (${hol.title}). Không điểm danh, không tính vắng.` : massStatus(m)) : "";
+  const mm = m;
+  $("scan-context").textContent = !mm ? "Chưa chọn buổi. Hãy chọn hoặc tạo buổi trước khi điểm danh."
+    : hol ? `Ngày nghỉ toàn bộ (${hol.title}): không điểm danh.`
+    : `Đang điểm danh: ${kindOf(mm) === "Lễ" ? "Thánh lễ" : "Giáo lý"} · ${showDate(mm.mass_date)} · ${mm.title} · ${$("class-filter").value || "tất cả các lớp"}`
+      + (mm.closed_at ? (role === "admin" ? " · ĐÃ KẾT THÚC (Admin vẫn ghi được)" : " · ĐÃ KẾT THÚC: không ghi thêm được") : "");
+  $("scan-context").className = "scan-context" + (!mm || hol || mm.closed_at ? " warn" : "");
   $("mass-target").textContent = m ? `Các nút Kết thúc, Mở lại, Sửa, Xóa chỉ tác động lên buổi đang chọn: ${showDate(m.mass_date)} · ${m.title}` : "";
   $("mass-close").hidden = !m || Boolean(m.closed_at);
   $("mass-reopen").hidden = !m || !m.closed_at;
@@ -431,11 +437,17 @@ async function onScan(text) {
   await markPresent(student);
 }
 
+function setCam(text, tone) {
+  $("cam-state").textContent = text;
+  $("cam-state").className = "cam-state " + tone;
+}
+
 async function stopCamera() {
   if (!scanner) return;
   const old = scanner;
   scanner = null;
   $("camera-btn").textContent = "Bật camera";
+  setCam("● Camera chưa bật", "");
   await old.stop().catch(() => {});
 }
 
@@ -446,11 +458,14 @@ $("camera-btn").addEventListener("click", async () => {
   const button = $("camera-btn");
   button.disabled = true;
   const next = new Html5Qrcode("reader");
+  setCam("◌ Đang khởi động camera…", "wait");
   try {
     await next.start({ facingMode: "environment" }, { fps: 10, qrbox: 230 }, onScan);
     scanner = next;
     button.textContent = "Tắt camera";
+    setCam("● Camera sẵn sàng. Đưa thẻ QR vào khung.", "ok");
   } catch (error) {
+    setCam("✖ Camera không hoạt động. Xem hướng dẫn bên dưới hoặc nhập mã thủ công.", "bad");
     popup("Không mở được camera. Xem mục \"Camera không hoạt động?\" bên dưới, hoặc nhập mã thủ công.", "red");
     $("camera-help").open = true;
   }
