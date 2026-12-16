@@ -2771,7 +2771,7 @@ async function loadDashboardInner(silent) {
   const mine = ++dashRun;
   const hour = new Date().getHours();
   $("dash-hello").textContent = (hour < 11 ? "Chào buổi sáng" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối") + ", " + ROLE_NAMES[role];
-  $("dash-sub").textContent = "Giáo xứ Hòa Giang · Buổi và lớp chọn ở đây dùng chung với trang Quét thẻ và Có mặt / Vắng";
+  $("dash-sub").textContent = "Giáo xứ Hòa Giang · Số liệu theo buổi và lớp đang chọn ở trang Quét thẻ / Có mặt-Vắng";
   if (!silent) $("dash-stats").replaceChildren(...[0, 1, 2, 3].map(() => { const d = el("div", "", "stat skel"); d.style.height = "96px"; return d; }));
   if (!(await ensureHolidays())) {
     $("dash-stats").replaceChildren(emptyBox("Chưa tải được ngày nghỉ nên chưa tính số liệu (tránh tính sai). Bấm Thử lại ở thanh cảnh báo."));
@@ -2781,10 +2781,7 @@ async function loadDashboardInner(silent) {
   const now = today();
   const active = students.filter((s) => s.active);
 
-  // Bộ chọn buổi và lớp của Tổng quan dùng chung lựa chọn với trang Quét thẻ / Có mặt-Vắng
-  const copyOptions = (from, to) => { to.replaceChildren(...[...from.children].map((c) => c.cloneNode(true))); to.value = from.value; };
-  copyOptions($("mass-select"), $("dash-mass"));
-  copyOptions($("class-filter"), $("dash-class-sel"));
+  // Tổng quan không có bộ chọn riêng: dùng đúng buổi và lớp đang chọn ở trang Quét thẻ / Có mặt-Vắng (chỉ có MỘT nơi chọn buổi)
   const scope = $("class-filter").value;
   const sel = masses.find((m) => m.id === massId());
 
@@ -2941,9 +2938,6 @@ async function loadDashboardInner(silent) {
   }
 }
 
-// Đổi buổi / lớp ở Tổng quan = đổi lựa chọn chung (trang Quét thẻ và Có mặt/Vắng cũng đổi theo)
-$("dash-mass").addEventListener("change", () => { $("mass-select").value = $("dash-mass").value; $("mass-select").dispatchEvent(new Event("change")); loadDashboard(); });
-$("dash-class-sel").addEventListener("change", () => { $("class-filter").value = $("dash-class-sel").value; $("class-filter").dispatchEvent(new Event("change")); loadDashboard(); });
 $("dash-period").addEventListener("change", () => { try { localStorage.setItem("dashPeriod", $("dash-period").value); } catch { /* bỏ qua */ } loadDashboard(); });
 $("dash-refresh").addEventListener("click", () => loadDashboard());
 try { const p = localStorage.getItem("dashPeriod"); if (p && [...$("dash-period").options].some((o) => o.value === p)) $("dash-period").value = p; } catch { /* bỏ qua */ }
