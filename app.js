@@ -297,6 +297,7 @@ $("mass-edit").addEventListener("click", () => {
   $("mass-kind").value = kindOf(mass);
   $("mass-save").textContent = "Lưu thay đổi";
   $("mass-cancel").hidden = false;
+  $("mass-manage").open = true;
   $("mass-details").open = true;
 });
 
@@ -326,6 +327,7 @@ function showMassStatus() {
   const m = masses.find((x) => x.id === massId());
   const hol = m ? holidayOn(m.mass_date) : null;
   $("mass-status").textContent = m ? "Trạng thái: " + (hol ? `NGHỈ TOÀN BỘ (${hol.title}). Không điểm danh, không tính vắng.` : massStatus(m)) : "";
+  $("mass-target").textContent = m ? `Các nút Kết thúc, Mở lại, Sửa, Xóa chỉ tác động lên buổi đang chọn: ${showDate(m.mass_date)} · ${m.title}` : "";
   $("mass-close").hidden = !m || Boolean(m.closed_at);
   $("mass-reopen").hidden = !m || !m.closed_at;
 }
@@ -2754,7 +2756,7 @@ async function loadDashboardInner(silent) {
   const mine = ++dashRun;
   const hour = new Date().getHours();
   $("dash-hello").textContent = (hour < 11 ? "Chào buổi sáng" : hour < 18 ? "Chào buổi chiều" : "Chào buổi tối") + ", " + ROLE_NAMES[role];
-  $("dash-sub").textContent = "Giáo xứ Hòa Giang";
+  $("dash-sub").textContent = "Giáo xứ Hòa Giang · Buổi và lớp chọn ở đây dùng chung với trang Quét thẻ và Có mặt / Vắng";
   if (!silent) $("dash-stats").replaceChildren(...[0, 1, 2, 3].map(() => { const d = el("div", "", "stat skel"); d.style.height = "96px"; return d; }));
   if (!(await ensureHolidays())) {
     $("dash-stats").replaceChildren(emptyBox("Chưa tải được ngày nghỉ nên chưa tính số liệu (tránh tính sai). Bấm Thử lại ở thanh cảnh báo."));
@@ -2976,7 +2978,10 @@ $("menu-btn").addEventListener("click", () => openMenu(true));
 $("bottom-menu").addEventListener("click", () => openMenu(true));
 $("sb-overlay").addEventListener("click", () => openMenu(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") openMenu(false); });
-document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => document.querySelector(`#sidebar [data-tab="${b.dataset.go}"]`).click()));
+document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelector(`#sidebar [data-tab="${b.dataset.go}"]`).click();
+  if (b.classList.contains("link-btn")) setTimeout(() => { $("mass-manage").open = true; $("mass-manage").scrollIntoView({ block: "start" }); }, 80); // mở khu vực quản lý buổi
+}));
 
 // ===== 7. Khởi động =====
 $("mass-date").value = today();

@@ -95,6 +95,9 @@
           <label>Điểm danh cho <select id="class-filter"></select></label>
           <label class="need-edit">Tên người quét <input id="scanner-name" placeholder="Ví dụ: Nguyễn Văn A" maxlength="40" autocomplete="off"></label>
         </div>
+        <details id="mass-manage" class="need-edit">
+          <summary>Quản lý buổi sinh hoạt (tạo, sửa, kết thúc, xóa, nhập lịch)</summary>
+          <p id="mass-target" class="mass-target"></p>
         <div class="mass-actions need-edit">
           <button id="mass-close" class="ghost">Kết thúc buổi</button>
           <button id="mass-reopen" class="ghost need-admin">Mở lại buổi</button>
@@ -120,6 +123,7 @@
           <button id="schedule-template" type="button" class="ghost">Tải file mẫu lịch</button>
           <label>Chọn file lịch <input id="schedule-file" type="file" accept=".xlsx,.xls,.csv"></label>
           <ul id="schedule-errors" class="rows"></ul>
+        </details>
         </details>
       </section>
 
