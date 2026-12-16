@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
   <div id="popup" role="status" aria-live="polite"></div>
@@ -127,11 +127,11 @@
         </details>
       </section>
 
-      <!-- Tổng quan: chỉ đọc dữ liệu thật, không ghi gì vào database -->
+      <!-- Tổng quan V23: chỉ đọc dữ liệu thật, không ghi gì vào database -->
       <section id="tab-dashboard" class="dash">
         <div class="dash-head">
           <div><h2 id="dash-hello">Xin chào</h2><p id="dash-sub" class="muted"></p></div>
-          <div class="dash-scope"><button type="button" class="ghost" data-go="list">Đổi buổi hoặc lớp</button></div>
+          <div class="dash-refresh-box"><span id="dash-updated" class="muted" aria-live="polite"></span><button id="dash-refresh" type="button" class="ghost">Làm mới</button></div>
         </div>
         <div id="dash-mass-info" class="mass-info" aria-live="polite"></div>
         <div id="dash-stats" class="stat-grid"></div>
@@ -140,23 +140,25 @@
           <button type="button" class="tile" data-go="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><span><b>Có mặt / Vắng</b><small>Xem danh sách của buổi đang chọn</small></span></button>
           <button type="button" class="link-btn need-edit" data-go="scan">Tạo, sửa hoặc kết thúc buổi sinh hoạt</button>
         </div>
-        <div class="dash-bar">
-          <label>Khoảng thời gian cho biểu đồ <select id="dash-period"><option value="n4">4 buổi gần nhất</option><option value="n8" selected>8 buổi gần nhất</option><option value="n16">16 buổi gần nhất</option><option value="d30">30 ngày qua</option><option value="d90">90 ngày qua</option><option value="y">Năm học này (từ 1/9)</option></select></label>
-          <button id="dash-refresh" type="button" class="ghost">Làm mới</button>
-          <span id="dash-updated" class="muted" aria-live="polite"></span>
-        </div>
-        <div class="dash-cols">
-          <div class="panel"><h2>Lớp cần chú ý</h2><p class="muted" id="dash-class-note"></p><div id="dash-class" class="chart"></div></div>
-          <div class="panel"><h2>Học sinh cần quan tâm</h2><p class="muted" id="dash-care-note"></p><ul id="dash-care" class="rows"></ul></div>
-        </div>
-        <div class="dash-cols">
-          <div class="panel"><h2>Xu hướng chuyên cần</h2><p class="muted" id="dash-trend-note"></p><div id="dash-trend" class="chart"></div></div>
-          <div class="panel"><h2>Vừa quét gần đây</h2><p class="muted" id="dash-scans-note"></p><ul id="dash-scans" class="rows"></ul></div>
-        </div>
-        <div class="dash-cols">
-          <div class="panel"><h2>Buổi sắp tới</h2><ul id="dash-upcoming" class="rows"></ul></div>
-          <div class="panel need-admin"><h2>Thao tác quản trị gần đây</h2><ul id="dash-audit" class="rows"></ul></div>
-        </div>
+        <section class="analysis" aria-labelledby="an-title">
+          <div class="an-head">
+            <h2 id="an-title">Phân tích chuyên cần</h2>
+            <label class="inline-label">Khoảng thời gian <select id="dash-period"><option value="n4">4 buổi gần nhất</option><option value="n8" selected>8 buổi gần nhất</option><option value="n16">16 buổi gần nhất</option><option value="d30">30 ngày qua</option><option value="d90">90 ngày qua</option><option value="y">Năm học này (từ 1/9)</option></select></label>
+          </div>
+          <div class="an-grid">
+            <div class="panel an-trend"><h3>Xu hướng chuyên cần</h3><p class="muted" id="dash-trend-note"></p><div id="dash-trend" class="chart"></div><div id="dash-legend" class="chart-legend"></div></div>
+            <div class="panel an-class"><h3>Lớp cần chú ý</h3><p class="muted" id="dash-class-note"></p><ul id="dash-class" class="rows"></ul></div>
+            <div class="panel an-care"><h3>Học sinh cần quan tâm</h3><p class="muted" id="dash-care-note"></p><ul id="dash-care" class="rows"></ul></div>
+          </div>
+        </section>
+        <section class="activity" aria-labelledby="act-title">
+          <h2 id="act-title">Hoạt động</h2>
+          <div class="act-grid">
+            <div class="panel"><h3>Vừa quét gần đây</h3><p class="muted" id="dash-scans-note"></p><ul id="dash-scans" class="rows"></ul></div>
+            <div class="panel"><h3>Buổi sắp tới</h3><ul id="dash-upcoming" class="rows"></ul></div>
+            <div class="panel need-admin"><h3>Thao tác quản trị gần đây</h3><ul id="dash-audit" class="rows"></ul></div>
+          </div>
+        </section>
         <details class="panel"><summary>Số buổi sinh hoạt theo tháng</summary><div id="dash-month" class="chart"></div></details>
       </section>
 
@@ -472,6 +474,6 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=16"></script>
+  <script src="app.js?v=23"></script>
 </body>
 </html>
