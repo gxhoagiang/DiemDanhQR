@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
   <div id="popup" role="status" aria-live="polite"></div>
@@ -400,6 +400,30 @@
       <button type="button" data-go="students"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/></svg><span>Học sinh</span></button>
       <button type="button" id="bottom-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span></button>
     </div>
+
+    <!-- Hòa Giang AI (Giai đoạn 2): nút nổi + khung chat -->
+    <button id="ai-fab" type="button" aria-label="Mở Hòa Giang AI" aria-expanded="false" aria-controls="ai-panel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>
+      <span>Hòa Giang AI</span>
+    </button>
+    <section id="ai-panel" role="dialog" aria-label="Hòa Giang AI" hidden>
+      <div class="ai-head">
+        <span class="ai-badge" aria-hidden="true">AI</span>
+        <div class="ai-title"><b>Hòa Giang AI</b><small id="ai-status" data-tone="ok">Sẵn sàng</small></div>
+        <button id="ai-new" type="button" class="ghost small">Cuộc mới</button>
+        <button id="ai-close" type="button" class="ghost small" aria-label="Đóng Hòa Giang AI">Đóng</button>
+      </div>
+      <div id="ai-log" aria-live="polite"></div>
+      <div id="ai-suggest">
+        <button type="button" class="ghost small" data-q="Website này có những trang nào?">Website có những trang nào?</button>
+        <button type="button" class="ghost small" data-q="Hòa Giang AI làm được gì và chưa làm được gì?">Làm được gì?</button>
+      </div>
+      <form id="ai-form" autocomplete="off">
+        <textarea id="ai-input" rows="1" maxlength="1000" placeholder="Nhập câu hỏi…" aria-label="Câu hỏi cho Hòa Giang AI"></textarea>
+        <button id="ai-send" type="submit" disabled>Gửi</button>
+      </form>
+      <p class="ai-note"><span id="ai-count" hidden></span> AI có thể sai. Đừng nhập mật khẩu hay thông tin cá nhân. Cuộc trò chuyện không được lưu.</p>
+    </section>
   </div>
 
   <!-- Hộp thông tin 1 học sinh -->
@@ -474,6 +498,7 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=23"></script>
+  <script src="app.js?v=24"></script>
+  <script src="ai.js?v=24"></script>
 </body>
 </html>

@@ -602,3 +602,54 @@ button.small { width: auto; min-height: 34px; margin: 4px 0 0; padding: 2px 12px
 .link-row > span { flex: 1 1 150px; min-width: 0; }
 .link-row .tag { white-space: normal; flex: none; }
 .rows li { min-width: 0; }
+
+/* ===== 15. Hòa Giang AI (khung chat) ===== */
+#ai-fab, #ai-panel button { width: auto; } /* ghi đè width:100% chung của button/input */
+#ai-fab { position: fixed; z-index: 22; right: 20px; bottom: 20px; display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 12px 18px 12px 14px; border: 0; border-radius: 999px; background: var(--main); color: white; font-weight: 600; font-size: 15px; box-shadow: 0 8px 24px #1f3a6850; cursor: pointer; }
+#ai-fab:hover { background: var(--main-dark); }
+#ai-fab:focus-visible, #ai-send:focus-visible, #ai-input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#ai-fab svg { width: 22px; height: 22px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+body.ai-open #ai-fab { display: none; }
+
+#ai-panel { position: fixed; z-index: 50; right: 20px; bottom: 20px; width: 392px; height: min(600px, calc(100dvh - 40px)); display: flex; flex-direction: column; background: white; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 50px #0f1d3840; overflow: hidden; }
+.ai-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; background: var(--ink); color: white; }
+.ai-badge { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--accent); color: var(--ink); font-weight: 700; font-size: 13px; }
+.ai-title { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.ai-title b { font-size: 15px; }
+#ai-status { font-size: 12px; color: #c9d3e8; }
+#ai-status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #7bd3a0; }
+#ai-status[data-tone="busy"]::before { background: var(--accent); animation: ai-pulse 1s ease-in-out infinite; }
+#ai-status[data-tone="err"]::before { background: #ef8b8b; }
+@keyframes ai-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #ai-status[data-tone="busy"]::before { animation: none; } }
+.ai-head button { margin: 0; padding: 6px 10px; background: transparent; border: 1px solid #ffffff40; color: white; font-size: 13px; }
+.ai-head button:hover { background: #ffffff1a; }
+
+#ai-log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; overscroll-behavior: contain; }
+.ai-welcome { padding: 14px; border-radius: 12px; background: white; border: 1px solid var(--line); }
+.ai-welcome p { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+.ai-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 92%; }
+.ai-msg.user { align-self: flex-end; align-items: flex-end; }
+.ai-body { padding: 9px 13px; border-radius: 14px; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.ai-body p { margin: 0 0 6px; } .ai-body p:last-child, .ai-body ul:last-child { margin-bottom: 0; }
+.ai-body ul { margin: 0 0 6px; padding-left: 20px; }
+.ai-msg.user .ai-body { background: var(--main); color: white; border-bottom-right-radius: 4px; white-space: pre-wrap; }
+.ai-msg.bot .ai-body { background: white; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.ai-msg.typing .ai-body { color: var(--muted); font-style: italic; }
+.ai-msg.err .ai-body { background: #fdecec; border: 1px solid #f0c2c2; color: #8f2424; border-bottom-left-radius: 4px; }
+#ai-suggest { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; background: var(--bg); }
+#ai-suggest button { margin: 0; }
+#ai-form { display: flex; align-items: flex-end; gap: 8px; margin: 0; padding: 10px 14px; background: white; border-top: 1px solid var(--line); }
+#ai-input { flex: 1 1 auto; width: auto; min-width: 0; min-height: 44px; max-height: 120px; margin: 0; padding: 9px 12px; resize: none; font: inherit; font-size: 16px; line-height: 1.4; border: 1px solid var(--line); border-radius: 12px; }
+#ai-send { flex: none; margin: 0; padding: 10px 16px; border-radius: 12px; }
+#ai-send:disabled { opacity: .45; cursor: not-allowed; }
+.ai-note { margin: 0; padding: 0 14px 10px; background: white; font-size: 12px; color: var(--muted); }
+
+@media (max-width: 700px) {
+  /* Nút nổi nằm trên thanh dưới; ẩn ở trang Quét thẻ để không che nút quét */
+  #ai-fab { right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); width: 48px; height: 48px; padding: 0; justify-content: center; }
+  #ai-fab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  body:has(#tab-scan:not([hidden])) #ai-fab { display: none; }
+  #ai-panel { inset: 0; width: auto; height: 100dvh; border: 0; border-radius: 0; padding-bottom: env(safe-area-inset-bottom); }
+}
+@media print { #ai-fab, #ai-panel { display: none !important; } }
