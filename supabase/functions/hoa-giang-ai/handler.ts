@@ -1,6 +1,6 @@
-// Hòa Giang AI – cổng AI (Giai đoạn 2: chat lõi, CHƯA có công cụ dữ liệu).
+// Hòa Giang AI – cổng AI (Giai đoạn 2: chat lõi, CHƯA có công cụ dữ liệu). Nhà cung cấp: Google Gemini (generateContent).
 // File này chỉ chứa logic thuần (không phụ thuộc Deno) để test được bằng Node.
-// Mọi thứ bên ngoài (xác thực, gọi OpenAI, đồng hồ, log) được "tiêm" qua Deps.
+// Mọi thứ bên ngoài (xác thực, gọi AI, đồng hồ, log) được "tiêm" qua Deps.
 
 export type Msg = { role: "user" | "assistant"; content: string };
 
@@ -11,7 +11,7 @@ export const LIMITS = {
   perWindow: 20, // 20 yêu cầu / người / 10 phút (xem ghi chú ở rateLimited)
   windowMs: 10 * 60 * 1000,
   timeoutMs: 25_000,
-  maxOutputTokens: 700,
+  maxOutputTokens: 1500, // mô hình có "suy nghĩ" có thể tính token suy nghĩ vào mức này; đặt rộng để không bị cắt
 };
 
 export const SYSTEM_PROMPT = `Bạn là Hòa Giang AI, trợ lý trong website Điểm Danh QR của Giáo xứ Hòa Giang. Luôn trả lời bằng tiếng Việt, ngắn gọn, lịch sự, dùng danh sách gạch đầu dòng khi liệt kê.
@@ -52,16 +52,13 @@ export function validateBody(raw: unknown): { ok: true; messages: Msg[] } | Fail
   return { ok: true, messages: out };
 }
 
-// Lấy chữ trả lời từ phản hồi Responses API: output[] -> type "message" -> content[] -> type "output_text"
+// Lấy chữ trả lời từ phản hồi Gemini generateContent: candidates[0].content.parts[].text
 export function extractText(resp: unknown): string {
-  const output = (resp as { output?: unknown })?.output;
-  if (!Array.isArray(output)) return "";
-  const parts: string[] = [];
-  for (const item of output) {
-    if (item?.type !== "message" || !Array.isArray(item.content)) continue;
-    for (const c of item.content) if (c?.type === "output_text" && typeof c.text === "string") parts.push(c.text);
-  }
-  return parts.join("\n").trim();
+  const parts = (resp as { candidates?: { content?: { parts?: unknown } }[] })?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return "";
+  const out: string[] = [];
+  for (const p of parts) if (p && typeof p.text === "string" && !p.thought) out.push(p.text);
+  return out.join("").trim();
 }
 
 export function corsHeaders(origin: string | null, allowed: string[]): Record<string, string> {
@@ -77,7 +74,7 @@ export function corsHeaders(origin: string | null, allowed: string[]): Record<st
 
 // Giới hạn tốc độ theo người dùng. LƯU Ý: giữ trong bộ nhớ của từng instance Edge Function,
 // nên chỉ là "best effort" (instance mới khởi động thì đếm lại từ đầu). Giới hạn chi phí thật
-// nằm ở hạn mức chi tiêu đặt trong tài khoản OpenAI.
+// nằm ở hạn mức chi tiêu đặt trong tài khoản nhà cung cấp AI (Google AI Studio).
 export function rateLimited(store: Map<string, number[]>, key: string, now: number): number {
   const recent = (store.get(key) ?? []).filter((t) => now - t < LIMITS.windowMs);
   if (recent.length >= LIMITS.perWindow) {
@@ -94,7 +91,7 @@ export type Deps = {
   allowedOrigins: string[];
   model: string;
   getUser: (authHeader: string) => Promise<{ id: string; role: string | null } | null>;
-  callOpenAI: (payload: Record<string, unknown>, signal: AbortSignal) => Promise<{ status: number; json: unknown }>;
+  callAI: (payload: Record<string, unknown>, signal: AbortSignal) => Promise<{ status: number; json: unknown }>;
   now: () => number;
   newRef: () => string;
   log: (entry: Record<string, unknown>) => void;
@@ -140,23 +137,23 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), LIMITS.timeoutMs);
   try {
-    const r = await d.callOpenAI(
+    const r = await d.callAI(
       {
-        model: d.model,
-        instructions: `${SYSTEM_PROMPT}\n\nVai trò của người đang hỏi trên website: ${user.role}.`,
-        input: v.messages,
-        max_output_tokens: LIMITS.maxOutputTokens,
-        store: false, // không lưu hội thoại ở phía OpenAI (nếu tài khoản cho phép)
+        // Gemini: vai trò của AI là "model"; hướng dẫn hệ thống nằm riêng ở systemInstruction
+        systemInstruction: { parts: [{ text: `${SYSTEM_PROMPT}\n\nVai trò của người đang hỏi trên website: ${user.role}.` }] },
+        contents: v.messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+        generationConfig: { maxOutputTokens: LIMITS.maxOutputTokens },
       },
       ctl.signal,
     );
-    if (r.status === 401 || r.status === 403 || r.status === 404) { finish(502, "ai_config", { user: user.id, upstream: r.status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
+    // Gemini trả 400 cho khóa sai (API_KEY_INVALID), 403 cho khóa không có quyền, 404 cho tên mô hình sai
+    if (r.status === 400 || r.status === 401 || r.status === 403 || r.status === 404) { finish(502, "ai_config", { user: user.id, upstream: r.status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
     if (r.status === 429) { finish(503, "ai_quota", { user: user.id }); return reply(503, { code: "ai_quota", message: "Trợ lý AI đang quá tải hoặc hết hạn mức. Thử lại sau." }); }
     if (r.status < 200 || r.status >= 300) { finish(502, "ai_error", { user: user.id, upstream: r.status }); return reply(502, { code: "ai_error", message: "Trợ lý AI đang gặp lỗi. Thử lại sau." }); }
     const answer = extractText(r.json);
-    const usage = (r.json as { usage?: { input_tokens?: number; output_tokens?: number } })?.usage ?? {};
+    const usage = (r.json as { usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } })?.usageMetadata ?? {};
     if (!answer) { finish(502, "ai_empty", { user: user.id }); return reply(502, { code: "ai_error", message: "Trợ lý AI không trả lời được. Thử lại." }); }
-    finish(200, "ok", { user: user.id, role: user.role, tokens_in: usage.input_tokens ?? null, tokens_out: usage.output_tokens ?? null, tools: [], writes: false });
+    finish(200, "ok", { user: user.id, role: user.role, tokens_in: usage.promptTokenCount ?? null, tokens_out: usage.candidatesTokenCount ?? null, tools: [], writes: false });
     return reply(200, { reply: answer });
   } catch (e) {
     const aborted = (e as { name?: string })?.name === "AbortError";

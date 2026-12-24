@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
   <div id="popup" role="status" aria-live="polite"></div>
@@ -136,9 +136,12 @@
         <div id="dash-mass-info" class="mass-info" aria-live="polite"></div>
         <div id="dash-stats" class="stat-grid"></div>
         <div class="quick">
-          <button type="button" class="tile primary need-edit" data-go="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></svg><span><b>Quét thẻ QR</b><small>Điểm danh bằng camera hoặc nhập mã</small></span></button>
-          <button type="button" class="tile" data-go="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><span><b>Có mặt / Vắng</b><small>Xem danh sách của buổi đang chọn</small></span></button>
-          <button type="button" class="link-btn need-edit" data-go="scan">Tạo, sửa hoặc kết thúc buổi sinh hoạt</button>
+          <button type="button" class="tile primary need-edit" data-go="scan"><i class="tile-ico ic-navy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></svg></i><span><b>Quét thẻ QR</b><small>Điểm danh bằng camera hoặc nhập mã</small></span></button>
+          <button type="button" class="tile" data-go="list"><i class="tile-ico ic-green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 6l1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg></i><span><b>Có mặt / Vắng</b><small>Danh sách của buổi đang chọn</small></span></button>
+          <button type="button" class="tile need-edit" id="quick-add-student"><i class="tile-ico ic-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 8v6M23 11h-6"/></svg></i><span><b>Thêm học sinh</b><small>Mở biểu mẫu hồ sơ mới</small></span></button>
+          <button type="button" class="tile" data-go="stats"><i class="tile-ico ic-violet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></i><span><b>Thống kê chuyên cần</b><small>Báo cáo theo tháng và theo lớp</small></span></button>
+          <button type="button" class="tile" data-go="holidays"><i class="tile-ico ic-orange"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3zM3 10h18M8 3v4M16 3v4"/></svg></i><span><b>Ngày nghỉ</b><small>Xem và quản lý ngày nghỉ</small></span></button>
+          <button type="button" class="tile need-edit link-btn" data-go="scan"><i class="tile-ico ic-slate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></i><span><b>Quản lý buổi sinh hoạt</b><small>Tạo, sửa hoặc kết thúc buổi</small></span></button>
         </div>
         <section class="analysis" aria-labelledby="an-title">
           <div class="an-head">
@@ -147,15 +150,26 @@
           </div>
           <div class="an-grid">
             <div class="panel an-trend"><h3>Xu hướng chuyên cần</h3><p class="muted" id="dash-trend-note"></p><div id="dash-trend" class="chart"></div><div id="dash-legend" class="chart-legend"></div></div>
+            <div class="panel an-cal" id="dash-cal-panel">
+              <div class="mcal-head"><h3 id="cal-title">Lịch buổi sinh hoạt</h3><span class="mcal-nav"><button type="button" id="cal-prev" class="ghost small" aria-label="Tháng trước">‹</button><button type="button" id="cal-today" class="ghost small">Nay</button><button type="button" id="cal-next" class="ghost small" aria-label="Tháng sau">›</button></span></div>
+              <div id="dash-cal" class="mcal" role="grid" aria-labelledby="cal-title"></div>
+              <div id="cal-list" class="mcal-list" aria-live="polite"></div>
+              <div class="mcal-legend"><span><i class="d-l"></i>Thánh lễ</span><span><i class="d-h"></i>Giáo lý</span><span><i class="d-x"></i>Ngày nghỉ</span></div>
+            </div>
+          </div>
+        </section>
+        <section class="watch" aria-labelledby="watch-title">
+          <h2 id="watch-title">Cần theo dõi</h2>
+          <div class="watch-grid">
             <div class="panel an-class"><h3>Lớp cần chú ý</h3><p class="muted" id="dash-class-note"></p><ul id="dash-class" class="rows"></ul></div>
             <div class="panel an-care"><h3>Học sinh cần quan tâm</h3><p class="muted" id="dash-care-note"></p><ul id="dash-care" class="rows"></ul></div>
+            <div class="panel"><h3>Buổi sắp tới</h3><ul id="dash-upcoming" class="rows"></ul></div>
           </div>
         </section>
         <section class="activity" aria-labelledby="act-title">
-          <h2 id="act-title">Hoạt động</h2>
+          <h2 id="act-title">Hoạt động gần đây</h2>
           <div class="act-grid">
             <div class="panel"><h3>Vừa quét gần đây</h3><p class="muted" id="dash-scans-note"></p><ul id="dash-scans" class="rows"></ul></div>
-            <div class="panel"><h3>Buổi sắp tới</h3><ul id="dash-upcoming" class="rows"></ul></div>
             <div class="panel need-admin"><h3>Thao tác quản trị gần đây</h3><ul id="dash-audit" class="rows"></ul></div>
           </div>
         </section>
@@ -402,7 +416,7 @@
     </div>
 
     <!-- Hòa Giang AI (Giai đoạn 2): nút nổi + khung chat -->
-    <button id="ai-fab" type="button" aria-label="Mở Hòa Giang AI" aria-expanded="false" aria-controls="ai-panel">
+    <button id="ai-fab" type="button" hidden aria-label="Mở Hòa Giang AI" aria-expanded="false" aria-controls="ai-panel">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>
       <span>Hòa Giang AI</span>
     </button>
@@ -422,7 +436,7 @@
         <textarea id="ai-input" rows="1" maxlength="1000" placeholder="Nhập câu hỏi…" aria-label="Câu hỏi cho Hòa Giang AI"></textarea>
         <button id="ai-send" type="submit" disabled>Gửi</button>
       </form>
-      <p class="ai-note"><span id="ai-count" hidden></span> AI có thể sai. Đừng nhập mật khẩu hay thông tin cá nhân. Cuộc trò chuyện không được lưu.</p>
+      <p class="ai-note"><span id="ai-count" hidden></span> AI có thể sai. Câu hỏi được gửi tới Google Gemini: đừng nhập mật khẩu hay thông tin cá nhân. Cuộc trò chuyện không được lưu.</p>
     </section>
   </div>
 
@@ -498,7 +512,7 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=24"></script>
-  <script src="ai.js?v=24"></script>
+  <script src="app.js?v=25"></script>
+  <script src="ai.js?v=25"></script>
 </body>
 </html>

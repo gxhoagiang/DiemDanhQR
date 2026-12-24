@@ -5,6 +5,19 @@
   const $ = (id) => document.getElementById(id);
   const fab = $("ai-fab"), panel = $("ai-panel");
   if (!fab || !panel) return;
+  // Chỉ bật khi quản trị đã deploy cổng AI và thêm dòng `const AI_ENABLED = true;` vào config.js.
+  // Chưa bật thì xóa nút và khung chat, người dùng không thấy gì.
+  if (typeof AI_ENABLED === "undefined" || AI_ENABLED !== true) { fab.remove(); panel.remove(); return; }
+  fab.hidden = false;
+  // Máy tính: đặt nút trên thanh trên (không đè nội dung); điện thoại: nút tròn nổi trên thanh dưới.
+  const slot = document.querySelector("header .head-buttons");
+  const wide = window.matchMedia("(min-width: 701px)");
+  function place() {
+    if (wide.matches && slot) { slot.prepend(fab); fab.classList.add("in-head"); }
+    else { panel.before(fab); fab.classList.remove("in-head"); }
+  }
+  place();
+  (wide.addEventListener ? wide.addEventListener("change", place) : wide.addListener(place));
 
   const MAX_CHARS = 1000, KEEP = 12, CLIENT_TIMEOUT_MS = 35000;
   const endpoint = () => String(SUPABASE_URL).replace(/\/$/, "") + "/functions/v1/hoa-giang-ai";

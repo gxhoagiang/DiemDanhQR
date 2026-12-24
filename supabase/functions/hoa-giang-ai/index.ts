@@ -1,15 +1,15 @@
 // Điểm vào của Supabase Edge Function "hoa-giang-ai" (chạy trên Deno).
 // Secrets cần đặt bằng `supabase secrets set` (KHÔNG ghi vào file, KHÔNG đưa lên GitHub):
-//   OPENAI_API_KEY   khóa API OpenAI
-//   OPENAI_MODEL     tên mô hình (xem trang mô hình của OpenAI, không có giá trị mặc định)
+//   GEMINI_API_KEY   khóa API Google Gemini (tạo ở Google AI Studio)
+//   GEMINI_MODEL     mã mô hình (copy từ trang danh sách mô hình của Google, không có giá trị mặc định)
 // Tùy chọn: ALLOWED_ORIGINS (phân cách bằng dấu phẩy; mặc định https://gxhoagiang.github.io)
 //           SB_PUBLISHABLE_KEY (chỉ cần nếu SUPABASE_ANON_KEY không có sẵn trong môi trường)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { handle } from "./handler.ts";
 
 const store = new Map<string, number[]>();
-const model = Deno.env.get("OPENAI_MODEL") ?? "";
-const openaiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
+const model = Deno.env.get("GEMINI_MODEL") ?? "";
+const aiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
 const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://gxhoagiang.github.io").split(",").map((s) => s.trim()).filter(Boolean);
 
 Deno.serve((req) =>
@@ -31,12 +31,12 @@ Deno.serve((req) =>
       if (e2) throw e2;
       return { id: data.user.id, role: typeof role === "string" ? role : null };
     },
-    callOpenAI: async (payload, signal) => {
-      if (!model || !openaiKey) return { status: 401, json: null }; // chưa cấu hình secrets
-      const res = await fetch("https://api.openai.com/v1/responses", {
+    callAI: async (payload, signal) => {
+      if (!model || !aiKey) return { status: 401, json: null }; // chưa cấu hình secrets
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: "POST",
         signal,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": aiKey },
         body: JSON.stringify(payload),
       });
       let json: unknown = null;

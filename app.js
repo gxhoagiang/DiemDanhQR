@@ -2787,39 +2787,107 @@ function emptyState(icon, text, hint, tag = "li") {
   return box;
 }
 
-// Biểu đồ xu hướng: cột đậm = có mặt (navy = Thánh lễ, vàng = Giáo lý), nền nhạt = số em phải tham dự
-function drawTrend(box, items, onPick) {
-  const W = 480, H = 210, top = 22, bottom = 34, left = 34;
-  const n = items.length, slot = (W - left) / n, bw = Math.min(46, slot * 0.62);
-  const max = Math.max(1, ...items.map((i) => Math.max(i.value, i.total)));
-  const sv = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Xu hướng chuyên cần theo từng buổi" });
-  const y = (v) => H - bottom - ((H - top - bottom) * v) / max;
-  [0, 0.5, 1].forEach((f) => {
-    const v = Math.round(max * f);
-    sv.append(svgEl("line", { x1: left, x2: W, y1: y(v), y2: y(v), stroke: f ? "#e4e8f0" : "#cdd5e3" }), svgEl("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, String(v)));
+// Biểu đồ xu hướng: đường = tỷ lệ có mặt (%) của từng buổi. Navy = Thánh lễ, xanh ngọc = Giáo lý.
+// Chấm đặc = buổi đã kết thúc; chấm rỗng = buổi chưa kết thúc (tỷ lệ tạm tính). Mỗi chấm có chú thích, bấm hoặc Enter để chọn buổi.
+const KIND_COLOR = { "Lễ": "#1f3a68", "Học": "#12a073" };
+function drawTrend(box, items, onPick, selId) {
+  const W = 520, H = 230, top = 20, bottom = 34, left = 40, right = 14;
+  const n = items.length, slot = (W - left - right) / n;
+  const sv = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Xu hướng tỷ lệ có mặt theo từng buổi" });
+  const defs = svgEl("defs");
+  Object.entries(KIND_COLOR).forEach(([k, c]) => {
+    const g = svgEl("linearGradient", { id: "tg-" + (k === "Lễ" ? "tl" : "gl"), x1: "0", y1: "0", x2: "0", y2: "1" });
+    g.append(svgEl("stop", { offset: "0%", "stop-color": c, "stop-opacity": "0.12" }), svgEl("stop", { offset: "100%", "stop-color": c, "stop-opacity": "0" }));
+    defs.append(g);
+  });
+  sv.append(defs);
+  const y = (pct) => H - bottom - ((H - top - bottom) * pct) / 100;
+  const x = (i) => left + (i + 0.5) * slot;
+  [0, 25, 50, 75, 100].forEach((v) => {
+    sv.append(svgEl("line", { x1: left, x2: W - right, y1: y(v), y2: y(v), stroke: v ? "#e4e8f0" : "#cdd5e3", "stroke-dasharray": v ? "3 4" : "" }), svgEl("text", { x: left - 8, y: y(v) + 4, "text-anchor": "end" }, v + "%"));
+  });
+  const pts = items.map((it, i) => ({ it, i, pct: it.total ? Math.round((it.value / it.total) * 100) : null }));
+  ["Lễ", "Học"].forEach((k) => {
+    const mine = pts.filter((p) => p.it.kind === k && p.pct !== null);
+    if (mine.length >= 2) {
+      const d = mine.map((p, j) => `${j ? "L" : "M"}${x(p.i)},${y(p.pct)}`).join(" ");
+      sv.append(svgEl("path", { d: `${d} L${x(mine[mine.length - 1].i)},${y(0)} L${x(mine[0].i)},${y(0)} Z`, fill: `url(#tg-${k === "Lễ" ? "tl" : "gl"})` }));
+      sv.append(svgEl("path", { d, fill: "none", stroke: KIND_COLOR[k], "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
   });
   const step = Math.ceil(n / 8);
-  items.forEach((it, i) => {
-    const x = left + i * slot + (slot - bw) / 2;
+  pts.forEach(({ it, i, pct }) => {
     const g = svgEl("g", { tabindex: "0", role: "button", "aria-label": it.tip, style: "cursor:pointer" });
     g.append(svgEl("title", {}, it.tip));
-    g.append(svgEl("rect", { x, y: y(it.total), width: bw, height: Math.max(0, y(0) - y(it.total)), rx: 5, fill: "#e1e7f2" }));
-    g.append(svgEl("rect", { x, y: y(it.value), width: bw, height: Math.max(0, y(0) - y(it.value)), rx: 5, fill: it.kind === "Học" ? "#b8912f" : "#1f3a68" }));
-    if (n <= 12) g.append(svgEl("text", { x: x + bw / 2, y: y(Math.max(it.value, it.total)) - 5, "text-anchor": "middle", "font-weight": "600" }, String(it.value)));
-    if (i % step === 0 || i === n - 1 && step === 1) g.append(svgEl("text", { x: x + bw / 2, y: H - 14, "text-anchor": "middle" }, it.label));
+    g.append(svgEl("rect", { x: x(i) - slot / 2, y: top, width: slot, height: H - top - bottom, fill: "transparent" }));
+    if (pct !== null) {
+      const color = KIND_COLOR[it.kind] || KIND_COLOR["Lễ"];
+      if (it.id === selId) g.append(svgEl("circle", { cx: x(i), cy: y(pct), r: 9, fill: "none", stroke: color, "stroke-opacity": 0.35, "stroke-width": 3 }));
+      g.append(svgEl("circle", { cx: x(i), cy: y(pct), r: 5, fill: it.closed ? color : "white", stroke: color, "stroke-width": 2.5 }));
+      if (n <= 10) g.append(svgEl("text", { x: x(i), y: it.kind === "Học" ? y(pct) + 20 : y(pct) - 11, "text-anchor": "middle", "font-weight": "600", fill: color, class: "pt-label" }, pct + "%")); // Giáo lý ghi % dưới chấm để không đè nhãn Thánh lễ
+    }
+    if (i % step === 0 || i === n - 1 && step === 1) g.append(svgEl("text", { x: x(i), y: H - 12, "text-anchor": "middle" }, it.label));
     g.addEventListener("click", () => onPick(it.id));
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(it.id); } });
     sv.append(g);
   });
   box.replaceChildren(sv);
   const legend = $("dash-legend");
-  legend.replaceChildren(...[["#1f3a68", "Thánh lễ: có mặt"], ["#b8912f", "Giáo lý: có mặt"], ["#e1e7f2", "Số em phải tham dự"]].map(([color, text]) => {
-    const s = el("span", text), dot = document.createElement("i");
-    dot.style.background = color;
-    s.prepend(dot);
-    return s;
-  }));
+  const mk = (color, text, hollow) => { const sp = el("span", text), dot = document.createElement("i"); dot.style.background = hollow ? "white" : color; dot.style.border = "2px solid " + color; sp.prepend(dot); return sp; };
+  legend.replaceChildren(mk(KIND_COLOR["Lễ"], "Thánh lễ"), mk(KIND_COLOR["Học"], "Giáo lý"), mk("#68748a", "Chấm rỗng: buổi chưa kết thúc", true));
 }
+
+// ----- Lịch buổi sinh hoạt (dữ liệu buổi thật; bấm ngày để chọn buổi) -----
+let calMonth = "", calTouched = false, calDay = "";
+const monthShift = (ym, d) => { const t = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + d, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`; };
+function renderCal() {
+  if (!calMonth) calMonth = today().slice(0, 7);
+  const y = Number(calMonth.slice(0, 4)), m = Number(calMonth.slice(5, 7));
+  $("cal-title").textContent = `Tháng ${m}/${y}`;
+  const selected = masses.find((x) => x.id === massId());
+  const first = new Date(y, m - 1, 1), lead = (first.getDay() + 6) % 7; // tuần bắt đầu từ Thứ Hai
+  const cells = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((d) => el("span", d, "mcal-wd"));
+  const now = today();
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(y, m - 1, 1 - lead + i);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const day = masses.filter((x) => x.mass_date === iso);
+    const hol = typeof holidayOn === "function" ? holidayOn(iso) : null;
+    const b = el("button", "", "mcal-day" + (iso.slice(0, 7) !== calMonth ? " out" : "") + (iso === now ? " today" : "") + (selected && selected.mass_date === iso ? " sel" : "") + (hol ? " hol" : "") + (day.length ? " has" : ""));
+    b.type = "button";
+    b.append(el("b", String(d.getDate())));
+    if (day.length) {
+      const dots = el("span", "", "dots");
+      day.slice(0, 3).forEach((x) => { const dot = document.createElement("i"); dot.className = kindOf(x) === "Lễ" ? "d-l" : "d-h"; dots.append(dot); });
+      b.append(dots);
+    }
+    b.setAttribute("aria-label", `${showDate(iso)}${day.length ? ": " + day.map((x) => `${x.title} (${kindOf(x) === "Lễ" ? "Thánh lễ" : "Giáo lý"})`).join(", ") : ": không có buổi"}${hol ? " · ngày nghỉ" : ""}`);
+    b.disabled = !day.length;
+    if (day.length) b.addEventListener("click", () => {
+      calDay = iso;
+      if (day.length === 1) { pickMassFromDashboard(day[0].id); return; }
+      renderCalList(day);
+    });
+    cells.push(b);
+  }
+  $("dash-cal").replaceChildren(...cells);
+  const day = calDay ? masses.filter((x) => x.mass_date === calDay) : [];
+  if (day.length > 1 && calDay.slice(0, 7) === calMonth) renderCalList(day); else $("cal-list").replaceChildren();
+}
+function renderCalList(day) {
+  const rows = day.map((x) => {
+    const b = el("button", "", "ghost small");
+    b.type = "button";
+    b.append(el("b", x.title), document.createTextNode(` · ${kindOf(x) === "Lễ" ? "Thánh lễ" : "Giáo lý"}`));
+    b.addEventListener("click", () => pickMassFromDashboard(x.id));
+    return b;
+  });
+  $("cal-list").replaceChildren(el("small", `Ngày ${showDate(day[0].mass_date)} có ${day.length} buổi, chọn một buổi:`, "muted"), ...rows);
+}
+$("cal-prev").addEventListener("click", () => { calMonth = monthShift(calMonth || today().slice(0, 7), -1); calTouched = true; renderCal(); });
+$("cal-next").addEventListener("click", () => { calMonth = monthShift(calMonth || today().slice(0, 7), 1); calTouched = true; renderCal(); });
+$("cal-today").addEventListener("click", () => { calMonth = today().slice(0, 7); calTouched = true; renderCal(); });
+$("quick-add-student").addEventListener("click", () => { document.querySelector('#sidebar [data-tab="students"]').click(); setTimeout(() => $("add-student-btn").click(), 60); });
 
 async function pickMassFromDashboard(id) {
   $("mass-select").value = String(id);
@@ -2851,7 +2919,10 @@ async function loadDashboardInner(silent) {
   const recent = (period[0] === "n" ? started.slice(0, Number(period.slice(1)))
     : period === "y" ? started.filter((m) => m.mass_date >= yearStart)
     : started.filter((m) => m.mass_date >= daysAgo(Number(period.slice(1))))).slice(0, 60);
-  const ids = [...new Set([...recent.map((m) => m.id), ...(sel ? [sel.id] : [])])];
+  // Buổi đã kết thúc ngay trước buổi đang chọn, cùng loại (Thánh lễ/Giáo lý) để so sánh
+  const prevMass = sel ? real.filter((m) => m.id !== sel.id && kindOf(m) === kindOf(sel) && isClosed(m) && (m.mass_date < sel.mass_date || (m.mass_date === sel.mass_date && m.id < sel.id)))
+    .sort((a, b) => b.mass_date.localeCompare(a.mass_date) || b.id - a.id)[0] : null;
+  const ids = [...new Set([...recent.map((m) => m.id), ...(sel ? [sel.id] : []), ...(prevMass ? [prevMass.id] : [])])];
   const rows = ids.length ? await fetchAll(() => db.from("attendance").select("student_id, mass_id, scanned_at, scanned_by").in("mass_id", ids)) : [];
   if (mine !== dashRun) return;
 
@@ -2895,10 +2966,28 @@ async function loadDashboardInner(silent) {
 
     const rate = pctOf(cur.went.length, cur.eligible.length);
     const absent = cur.eligible.length - cur.went.length;
-    const card = (label, value, note, tab, filter, tone) => {
+    const prev = prevMass && phase === "done" ? build(prevMass, scope) : null;
+    const prevRate = prev && prev.eligible.length ? pctOf(prev.went.length, prev.eligible.length) : null;
+    const ICON = {
+      users: "M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+      ok: "M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 11l2 2 4-4",
+      no: "M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M18 8l5 5M23 8l-5 5",
+      wait: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 6v6l4 2",
+      pie: "M21.2 15.9A10 10 0 1 1 8 2.8M22 12A10 10 0 0 0 12 2v10z",
+    };
+    const iconTile = (name, color) => { const i = el("i", "", "stat-ico " + color), sv = svgEl("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }); sv.append(svgEl("path", { d: ICON[name] })); i.append(sv); return i; };
+    // diff > 0 là tăng; badIfUp: tăng là xấu (ví dụ số em vắng)
+    const delta = (diff, unit, badIfUp) => {
+      if (diff === null) return null;
+      const good = diff === 0 ? null : (diff > 0) !== !!badIfUp;
+      const d = el("span", diff === 0 ? `= bằng buổi trước (${prevMass.title})` : `${diff > 0 ? "▲" : "▼"} ${Math.abs(diff)}${unit} so với buổi trước (${prevMass.title})`, "delta " + (good === null ? "" : good ? "up" : "down"));
+      return d;
+    };
+    const card = (label, value, note, tab, filter, tone, ico, icoColor, dl) => {
       const b = el("button", "", "stat " + (tone || ""));
       b.type = "button";
-      b.append(el("small", label), el("b", String(value)), el("em", note));
+      b.append(iconTile(ico, icoColor), el("small", label), el("b", String(value)), el("em", note));
+      if (dl) b.append(dl);
       b.addEventListener("click", () => {
         document.querySelector(`#sidebar [data-tab="${tab}"]`).click();
         if (filter) setTimeout(() => document.querySelector(`[data-filter="${filter}"]`)?.click(), 80);
@@ -2907,15 +2996,18 @@ async function loadDashboardInner(silent) {
     };
     const rateTone = phase === "done" && cur.eligible.length ? (rate >= 80 ? "good" : rate >= 60 ? "warn" : "bad") : "";
     const rateCard = el("div", "", "stat " + rateTone);
-    rateCard.append(el("small", phase === "done" ? "Tỷ lệ chuyên cần" : "Tỷ lệ tạm tính"), el("b", phase === "notstarted" || !cur.eligible.length ? "—" : rate + "%"));
+    rateCard.append(iconTile("pie", rateTone === "bad" ? "red" : rateTone === "warn" ? "orange" : "violet"), el("small", phase === "done" ? "Tỷ lệ chuyên cần" : "Tỷ lệ tạm tính"), el("b", phase === "notstarted" || !cur.eligible.length ? "—" : rate + "%"));
     const rmeter = el("div", "", "meter"), rfill = el("div", "");
     rfill.style.width = (phase === "notstarted" ? 0 : rate) + "%";
     rmeter.append(rfill);
     rateCard.append(rmeter, el("em", phase === "done" ? `${cur.went.length} trên ${cur.eligible.length} em` : phase === "ongoing" ? "Buổi chưa kết thúc, chưa phải kết quả cuối" : "Chưa bắt đầu điểm danh"));
+    const rd = delta(prevRate === null ? null : rate - prevRate, " điểm %");
+    if (rd) rateCard.append(rd);
+    const prevAbsent = prev ? prev.eligible.length - prev.went.length : null;
     $("dash-stats").replaceChildren(
-      card("Tổng số học sinh", cur.eligible.length, scope ? `Lớp ${scope}` : `${active.length} em đang sinh hoạt`, "students"),
-      card("Có mặt", cur.went.length, cur.went.length ? "Bấm để xem danh sách" : "Chưa có lượt quét nào", "list", "present", cur.went.length ? "good" : ""),
-      card(phase === "done" ? "Vắng mặt" : "Chưa quét", absent, phase === "done" ? "Bấm để xem danh sách" : "Chưa tính là vắng khi buổi chưa kết thúc", "list", "absent", phase === "done" && absent ? "bad" : ""),
+      card("Tổng số học sinh", cur.eligible.length, scope ? `Lớp ${scope}` : `${active.length} em đang sinh hoạt`, "students", "", "", "users", "blue"),
+      card("Có mặt", cur.went.length, cur.went.length ? "Bấm để xem danh sách" : "Chưa có lượt quét nào", "list", "present", cur.went.length ? "good" : "", "ok", "green", delta(prev ? cur.went.length - prev.went.length : null, " em")),
+      card(phase === "done" ? "Vắng mặt" : "Chưa quét", absent, phase === "done" ? "Bấm để xem danh sách" : "Chưa tính là vắng khi buổi chưa kết thúc", "list", "absent", phase === "done" && absent ? "bad" : "", phase === "done" ? "no" : "wait", phase === "done" && absent ? "red" : "slate", phase === "done" ? delta(prevAbsent === null ? null : absent - prevAbsent, " em", true) : null),
       rateCard,
     );
   }
@@ -2954,6 +3046,10 @@ async function loadDashboardInner(silent) {
     if (worst && worst.pct < 60 && sel) info.append(el("p", `Lớp cần chú ý: ${worst.name} (${worst.pct}%)`, "attn"));
   }
 
+  // ----- Lịch buổi sinh hoạt: mặc định hiện tháng của buổi đang chọn -----
+  if (!calTouched) calMonth = (sel ? sel.mass_date : now).slice(0, 7);
+  renderCal();
+
   // ----- Xu hướng -----
   const chrono = [...perMass].reverse();
   const hasData = chrono.length >= 2 && chrono.some((p) => p.went.length > 0);
@@ -2963,11 +3059,11 @@ async function loadDashboardInner(silent) {
     $("dash-legend").replaceChildren();
   } else {
     drawTrend($("dash-trend"), chrono.map((p) => ({
-      id: p.m.id, kind: kindOf(p.m), value: p.went.length, total: p.eligible.length,
+      id: p.m.id, kind: kindOf(p.m), value: p.went.length, total: p.eligible.length, closed: isClosed(p.m),
       label: shortDay(p.m.mass_date),
       tip: `${showDate(p.m.mass_date)} · ${kindOf(p.m) === "Lễ" ? "Thánh lễ" : "Giáo lý"} · ${p.m.title}: ${p.went.length}/${p.eligible.length} em (${pctOf(p.went.length, p.eligible.length)}%)${isClosed(p.m) ? "" : " · chưa kết thúc"}`,
-    })), pickMassFromDashboard);
-    $("dash-trend-note").textContent = "Mỗi cột là một buổi. Rê chuột để xem chi tiết, bấm vào cột để chọn buổi đó. Đơn vị: học sinh.";
+    })), pickMassFromDashboard, sel ? sel.id : null);
+    $("dash-trend-note").textContent = "Mỗi chấm là tỷ lệ có mặt của một buổi. Rê chuột để xem chi tiết, bấm vào chấm để chọn buổi đó.";
   }
 
   // ----- Số buổi theo tháng (nằm trong mục thu gọn) -----
@@ -3008,9 +3104,10 @@ async function loadDashboardInner(silent) {
   const scans = sel ? rows.filter((r) => r.mass_id === sel.id).sort((a, b) => b.scanned_at.localeCompare(a.scanned_at)).slice(0, 20) : [];
   $("dash-scans-note").textContent = sel ? "Của buổi đang chọn." : "";
   fillList($("dash-scans"), scans.map((r) => {
-    const li = el("li"), who = el("span", byId.has(r.student_id) ? fullName(byId.get(r.student_id)) : "(không rõ)");
+    const nm = byId.has(r.student_id) ? fullName(byId.get(r.student_id)) : "(không rõ)";
+    const li = el("li", "", "scan-row"), who = el("span", nm);
     who.append(el("small", `${byId.get(r.student_id)?.class_name || ""} · ${r.scanned_by || ""}`));
-    li.append(who, el("b", new Date(r.scanned_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }), "time"));
+    li.append(el("span", (nm.trim().split(/\s+/).pop() || "?").charAt(0).toUpperCase(), "avatar"), who, el("b", new Date(r.scanned_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }), "time"));
     return li;
   }), 4, emptyState("scan", "Chưa có lượt quét nào", sel ? "Mở Quét thẻ để bắt đầu điểm danh buổi này." : "Hãy chọn hoặc tạo buổi trước."));
 
