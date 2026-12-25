@@ -111,7 +111,7 @@
       const res = await fetch(endpoint(), {
         method: "POST", signal: ctl.signal,
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token, apikey: SUPABASE_KEY },
-        body: JSON.stringify({ messages: messages.slice(-KEEP) }),
+        body: JSON.stringify({ messages: messages.slice(-KEEP).map((m) => (m.role === "assistant" && m.content.length > 1800 ? { role: m.role, content: m.content.slice(0, 1800) } : m)) }),
       });
       let body = null;
       try { body = await res.json(); } catch { /* không phải JSON */ }

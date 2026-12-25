@@ -7,16 +7,17 @@ import { KNOWLEDGE, KNOWLEDGE_VERSION } from "./knowledge.ts";
 export type Msg = { role: "user" | "assistant"; content: string };
 
 export const LIMITS = {
-  bodyBytes: 16 * 1024, // tối đa 16 KB mỗi yêu cầu
+  bodyBytes: 64 * 1024, // tối đa 64 KB mỗi yêu cầu (lịch sử có thể chứa câu trả lời dài của AI)
   messages: 12, // tối đa 12 tin gần nhất trong một yêu cầu
-  chars: 1000, // tối đa 1000 ký tự mỗi tin
+  chars: 1000, // tối đa 1000 ký tự mỗi tin của NGƯỜI DÙNG (từ chối nếu vượt)
+  assistantChars: 2000, // tin của AI trong lịch sử: không từ chối, chỉ cắt bớt (đây là ngữ cảnh do chính hệ thống tạo ra)
   perWindow: 20, // 20 yêu cầu / người / 10 phút (xem ghi chú ở rateLimited)
   windowMs: 10 * 60 * 1000,
   timeoutMs: 25_000,
   maxOutputTokens: 1500, // mô hình có "suy nghĩ" có thể tính token suy nghĩ vào mức này; đặt rộng để không bị cắt
 };
 
-const PROMPT_HEAD = `Bạn là Hòa Giang AI, trợ lý hướng dẫn sử dụng website Điểm Danh QR của Giáo xứ Hòa Giang. Luôn trả lời bằng tiếng Việt, ngắn gọn, lịch sự. Với các bước thao tác, dùng danh sách đánh số; khi liệt kê, dùng gạch đầu dòng.
+const PROMPT_HEAD = `Bạn là Hòa Giang AI, trợ lý hướng dẫn sử dụng website Điểm Danh QR của Giáo xứ Hòa Giang. Luôn trả lời bằng tiếng Việt, ngắn gọn, lịch sự. Với các bước thao tác, dùng danh sách đánh số; khi liệt kê, dùng gạch đầu dòng. Giữ mỗi câu trả lời dưới khoảng 200 từ; nếu chủ đề rộng thì tóm tắt ý chính và mời người dùng hỏi tiếp từng phần.
 
 NGUỒN KIẾN THỨC (rất quan trọng):
 - Về cách dùng website và quy tắc tính toán: CHỈ trả lời dựa trên TÀI LIỆU HƯỚNG DẪN ở cuối chỉ dẫn này. Dùng đúng tên trang và tên nút như trong tài liệu.
@@ -54,8 +55,9 @@ export function validateBody(raw: unknown): { ok: true; messages: Msg[] } | Fail
     if (typeof content !== "string") return bad("Nội dung tin nhắn không hợp lệ.");
     const text = content.trim();
     if (!text) return bad("Có tin nhắn trống.");
-    if (text.length > LIMITS.chars) return bad(`Mỗi tin nhắn tối đa ${LIMITS.chars} ký tự.`, "too_long");
-    out.push({ role, content: text });
+    if (role === "user" && text.length > LIMITS.chars) return bad(`Mỗi tin nhắn tối đa ${LIMITS.chars} ký tự.`, "too_long");
+    // Câu trả lời cũ của AI có thể dài hơn giới hạn của người dùng; cắt bớt thay vì từ chối cả cuộc trò chuyện
+    out.push({ role, content: role === "assistant" ? text.slice(0, LIMITS.assistantChars) : text });
   }
   // Cắt phần đầu cho tới tin của người dùng đầu tiên, và bắt buộc tin cuối là của người dùng
   while (out.length && out[0].role !== "user") out.shift();
