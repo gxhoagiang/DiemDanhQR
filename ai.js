@@ -71,7 +71,7 @@
     const w = document.createElement("div");
     w.className = "ai-welcome";
     const h = document.createElement("b"); h.textContent = "Xin chào, mình là Hòa Giang AI";
-    const p = document.createElement("p"); p.textContent = "Mình đang ở giai đoạn đầu: trò chuyện được bằng tiếng Việt, nhưng chưa xem được dữ liệu thật của website (học sinh, điểm danh, điểm). Với số liệu, hãy xem các trang Tổng quan và Thống kê.";
+    const p = document.createElement("p"); p.textContent = "Mình hướng dẫn cách dùng website bằng tiếng Việt: quét thẻ, điểm danh tay, thống kê, bảng điểm, quy tắc tính chuyên cần... Mình chưa xem được dữ liệu thật (học sinh, điểm danh, điểm). Với số liệu, hãy xem các trang Tổng quan và Thống kê.";
     w.append(h, p);
     log.append(w);
     suggest.hidden = false;
