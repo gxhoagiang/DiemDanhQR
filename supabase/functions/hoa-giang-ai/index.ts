@@ -2,15 +2,58 @@
 // Secrets cần đặt bằng `supabase secrets set` (KHÔNG ghi vào file, KHÔNG đưa lên GitHub):
 //   GEMINI_API_KEY   khóa API Google Gemini (tạo ở Google AI Studio)
 //   GEMINI_MODEL     mã mô hình (copy từ trang danh sách mô hình của Google, không có giá trị mặc định)
+//   AI_DATA_LEVEL    (tùy chọn) 0 = chỉ hướng dẫn, không đọc dữ liệu | 2 = đọc dữ liệu, CHỈ gửi mã HS (mặc định)
+//                    | 3 = đọc dữ liệu và gửi cả TÊN học sinh cho Gemini (chỉ bật khi Cha/Ban điều hành đã đồng ý, nên dùng gói trả phí)
 // Tùy chọn: ALLOWED_ORIGINS (phân cách bằng dấu phẩy; mặc định https://gxhoagiang.github.io)
 //           SB_PUBLISHABLE_KEY (chỉ cần nếu SUPABASE_ANON_KEY không có sẵn trong môi trường)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { handle } from "./handler.ts";
+import { TooMuch, type DataSource, type Level } from "./tools.ts";
 
 const store = new Map<string, number[]>();
 const model = Deno.env.get("GEMINI_MODEL") ?? "";
 const aiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
 const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://gxhoagiang.github.io").split(",").map((s) => s.trim()).filter(Boolean);
+
+const rawLevel = Deno.env.get("AI_DATA_LEVEL") ?? "2";
+const dataLevel: Level | 0 = rawLevel === "0" ? 0 : rawLevel === "3" ? 3 : 2; // giá trị lạ → mức an toàn 2
+
+const PAGE = 1000; // PostgREST giới hạn ~1000 dòng mỗi lần nên phải đọc theo trang
+const MAX_ROWS = { students: 5000, attendance: 40000, masses: 2000 };
+
+// deno-lint-ignore no-explicit-any
+async function readAll(build: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: unknown }>, cap: number) {
+  // deno-lint-ignore no-explicit-any
+  const out: any[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build(from, from + PAGE - 1);
+    if (error) throw error;
+    out.push(...(data ?? []));
+    if (out.length > cap) throw new TooMuch();
+    if (!data || data.length < PAGE) return out;
+  }
+}
+
+// Đọc dữ liệu bằng CHÍNH đăng nhập của người hỏi (RLS áp dụng). Chỉ chọn các cột cần cho tính chuyên cần; không đọc ghi chú.
+function makeSource(authHeader: string): DataSource {
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const key = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SB_PUBLISHABLE_KEY") ?? "";
+  const sb = createClient(url, key, { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } });
+  return {
+    students: () => readAll((a, b) => sb.from("students").select("id,code,saint_name,full_name,class_name,active,start_date,end_date").order("id").range(a, b), MAX_ROWS.students),
+    masses: (from, to) => readAll((a, b) => sb.from("masses").select("id,mass_date,title,kind,closed_at").gte("mass_date", from).lte("mass_date", to).order("id").range(a, b), MAX_ROWS.masses),
+    holidays: () => readAll((a, b) => sb.from("holidays").select("active,start_date,end_date").order("start_date").range(a, b), 2000),
+    attendance: async (ids) => {
+      const out = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const chunk = ids.slice(i, i + 50);
+        out.push(...(await readAll((a, b) => sb.from("attendance").select("mass_id,student_id").in("mass_id", chunk).order("mass_id").order("student_id").range(a, b), MAX_ROWS.attendance)));
+        if (out.length > MAX_ROWS.attendance) throw new TooMuch();
+      }
+      return out;
+    },
+  };
+}
 
 Deno.serve((req) =>
   handle(req, {
@@ -18,6 +61,7 @@ Deno.serve((req) =>
     model,
     store,
     now: () => Date.now(),
+    data: dataLevel === 0 ? undefined : { level: dataLevel, source: makeSource },
     newRef: () => crypto.randomUUID().slice(0, 8),
     log: (entry) => console.log(JSON.stringify(entry)), // không bao giờ ghi nội dung câu hỏi/trả lời
     // Dùng chính đăng nhập của người dùng: RLS vẫn áp dụng. Không dùng service_role.

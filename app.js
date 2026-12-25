@@ -110,78 +110,18 @@ const plain = (text) => String(text ?? "").normalize("NFD").replace(/[\u0300-\u0
 // không ai bị tính vắng, không vào mẫu số chuyên cần, không tính cảnh báo vắng liên tiếp.
 // Lịch sử điểm danh cũ vẫn được giữ nguyên trong database.
 let holidays = [];
-const holidayOn = (iso) => holidays.find((h) => h.active && h.start_date <= iso && iso <= h.end_date) || null;
-const countable = (m) => !holidayOn(m.mass_date);
 
-function isEligible(s, m) {
-  if (holidayOn(m.mass_date)) return false;
-  if (!s.active && !s.end_date) return false;
-  if (s.start_date && s.start_date > m.mass_date) return false;
-  if (s.end_date && s.end_date < m.mass_date) return false;
-  return true;
-}
+// Quy tắc chuyên cần nằm ở MỘT file dùng chung: supabase/functions/hoa-giang-ai/attendance-core.js
+// (trình duyệt nạp bằng thẻ <script>, máy chủ Hòa Giang AI import cùng file đó). Ở đây chỉ nối vào dữ liệu của trang.
+const CORE = AttendanceCore.create({ today: () => today(), holidays: () => holidays });
+const { holidayOn, countable, isEligible, isClosed, groupDays, dayResult, summarizeDays, actLabel } = CORE;
+const PARTIAL_COUNTS_AS_ATTENDED = AttendanceCore.PARTIAL_COUNTS_AS_ATTENDED;
 
 // Loại buổi: "Lễ" = Thánh lễ (cột TL), "Học" = Giáo lý (cột GL)
 const KIND_TAG = { Lễ: "TL", Học: "GL" };
 const kindOf = (mass) => (mass.kind === "Học" ? "Học" : "Lễ");
 
-// ===== BUỔI SINH HOẠT = MỘT NGÀY =====
-// Mỗi dòng của bảng masses là một LƯỢT điểm danh (Thánh lễ, Giáo lý...). Một ngày có thể có nhiều lượt
-// nhưng chỉ là MỘT buổi sinh hoạt. Mọi số liệu "số buổi / buổi vắng / chuyên cần" phải đi qua các hàm dưới đây
-// để các trang thống nhất. Dữ liệu gốc (từng lượt, từng lượt quét) không bị gộp hay sửa.
-//   Ngày đã hoàn tất  = mọi lượt trong ngày đã kết thúc (hoặc ngày đã qua). Chưa hoàn tất thì không ai bị tính vắng.
-//   Vắng cả buổi      = vắng TẤT CẢ các lượt của một ngày đã hoàn tất.
-//   Có mặt đủ         = có mặt mọi lượt. Có mặt một phần = có mặt ít nhất 1 lượt nhưng không đủ.
-// Cách tính CHUYÊN CẦN với "có mặt một phần" chờ Ban điều hành xác nhận. Tạm thời: có mặt một phần vẫn tính là đã dự buổi
-// (không bị tính vắng, không quy đổi nửa buổi). Muốn đổi thành "chỉ đủ lượt mới tính" thì sửa đúng hằng số này.
-const PARTIAL_COUNTS_AS_ATTENDED = true;
-
-// Gom các lượt thành các ngày sinh hoạt, ngày mới xếp trên. `closed`: mọi lượt trong ngày đã kết thúc.
-function groupDays(list) {
-  const map = new Map();
-  list.forEach((m) => {
-    if (!map.has(m.mass_date)) map.set(m.mass_date, { date: m.mass_date, masses: [] });
-    map.get(m.mass_date).masses.push(m);
-  });
-  const order = (m) => (kindOf(m) === "Lễ" ? 0 : 1);
-  return [...map.values()]
-    .map((d) => {
-      const masses = d.masses.sort((a, b) => order(a) - order(b) || a.id - b.id);
-      return { date: d.date, masses, closed: masses.every(isClosed) };
-    })
-    .sort((a, b) => b.date.localeCompare(a.date));
-}
-
-// Kết quả của MỘT em trong MỘT ngày. `went` là Set các chuỗi "idLượt:idEm".
-//   state: null (em không thuộc danh sách hôm đó) | "open" (ngày chưa hoàn tất) | "full" | "partial" | "absent"
-function dayResult(s, day, went) {
-  const total = day.masses.length;
-  const present = day.masses.filter((m) => went.has(m.id + ":" + s.id)).length;
-  if (!isEligible(s, { mass_date: day.date })) return { state: null, present, total };
-  if (!day.closed) return { state: "open", present, total };
-  return { state: present === total ? "full" : present > 0 ? "partial" : "absent", present, total };
-}
-
-// Tổng hợp nhiều ngày cho một em. required = số buổi (ngày đã hoàn tất) em phải dự.
-function summarizeDays(s, days, went) {
-  const t = { required: 0, full: 0, partial: 0, absent: 0, open: 0, attended: 0, rate: null, daysWent: 0, activities: 0 };
-  days.forEach((day) => {
-    const r = dayResult(s, day, went);
-    t.activities += r.present;           // số lượt có mặt
-    if (r.present) t.daysWent++;         // số ngày có mặt ít nhất 1 lượt
-    if (r.state === "open") t.open++;
-    else if (r.state) { t.required++; t[r.state]++; }
-  });
-  t.attended = t.full + (PARTIAL_COUNTS_AS_ATTENDED ? t.partial : 0);
-  t.rate = t.required ? Math.round((t.attended / t.required) * 100) : null;
-  return t;
-}
-
-// Tên ngắn của một lượt trong ngày: "Thánh lễ" / "Giáo lý"; nếu ngày có 2 lượt cùng loại thì thêm tên lượt để phân biệt
-function actLabel(day, m) {
-  const base = kindOf(m) === "Lễ" ? "Thánh lễ" : "Giáo lý";
-  return day.masses.filter((x) => kindOf(x) === kindOf(m)).length > 1 ? `${base} "${m.title}"` : base;
-}
+// ===== BUỔI SINH HOẠT = MỘT NGÀY: xem attendance-core.js (groupDays, dayResult, summarizeDays, actLabel) =====
 const guessKind = (title) => (plain(title).includes("giao ly") ? "Học" : "Lễ");
 
 // Sắp xếp theo tên gọi (từ cuối), giống cách xếp danh sách lớp
@@ -1274,7 +1214,6 @@ $("undo-move").addEventListener("click", async () => {
 
 // ===== Thống kê theo tháng =====
 // Buổi "đã khép lại" = đã bấm Kết thúc buổi, hoặc ngày đã qua. Buổi chưa kết thúc thì chưa ai bị tính vắng.
-const isClosed = (m) => Boolean(m.closed_at) || m.mass_date < today();
 let statsRun = 0; // đánh số mỗi lần tải để bỏ kết quả cũ khi người dùng đổi lựa chọn
 
 async function loadStats() {

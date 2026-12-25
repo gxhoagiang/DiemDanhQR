@@ -1,0 +1,262 @@
+// Công cụ dữ liệu của Hòa Giang AI. CHỈ ĐỌC. Mọi phép tính chuyên cần đi qua attendance-core.js (cùng file với trình duyệt).
+// AI không bao giờ tự tính: nó gọi công cụ, công cụ trả số đã tính sẵn kèm phạm vi, thời điểm và quy tắc.
+// Không có công cụ nào ghi/sửa/xóa, không có SQL tự do. Quyền theo vai trò được kiểm ở đây (và RLS ở Supabase vẫn áp dụng
+// vì dữ liệu đọc bằng chính đăng nhập của người hỏi).
+
+import "./attendance-core.js";
+
+// deno-lint-ignore no-explicit-any
+const Core: any = (globalThis as any).AttendanceCore;
+
+export type Student = { id: number; code: string; saint_name?: string | null; full_name: string; class_name: string | null; active: boolean; start_date: string | null; end_date: string | null };
+export type Mass = { id: number; mass_date: string; title: string; kind: string | null; closed_at: string | null };
+export type Holiday = { active: boolean; start_date: string; end_date: string };
+export type Present = { mass_id: number; student_id: number };
+
+// Nguồn dữ liệu được "tiêm" vào để test được. Cài đặt thật (supabase-js với đăng nhập của người dùng) nằm ở index.ts.
+export class TooMuch extends Error {}
+export type DataSource = {
+  students(): Promise<Student[]>;
+  masses(from: string, to: string): Promise<Mass[]>;
+  attendance(massIds: number[]): Promise<Present[]>;
+  holidays(): Promise<Holiday[]>;
+};
+
+export type Level = 2 | 3; // 2 = chỉ mã HS và số liệu; 3 = có cả tên (chỉ khi quản trị viên bật AI_DATA_LEVEL=3)
+export type ToolCtx = { ds: DataSource; level: Level; now: number; role: string };
+export type ToolDef = {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  minRole: "viewer" | "editor" | "admin";
+  run: (args: Record<string, unknown>, ctx: ToolCtx) => Promise<Record<string, unknown>>;
+};
+
+const RANK: Record<string, number> = { viewer: 1, editor: 2, admin: 3 };
+export const allowedTools = (defs: ToolDef[], role: string) => defs.filter((t) => (RANK[role] ?? 0) >= RANK[t.minRole]);
+
+// ----- tiện ích -----
+export const vnToday = (now: number) => new Date(now + 7 * 3600_000).toISOString().slice(0, 10); // giờ Việt Nam (UTC+7)
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = (s: unknown): s is string => typeof s === "string" && ISO.test(s) && !Number.isNaN(Date.parse(s + "T00:00:00Z")) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s;
+const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400_000).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400_000);
+const plain = (t: unknown) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replaceAll("đ", "d").trim();
+const MAX_DAYS = 366;
+
+class ArgError extends Error {}
+
+function parseRange(a: Record<string, unknown>, today: string) {
+  const to = a.to == null ? today : a.to;
+  if (!validDate(to)) throw new ArgError("'to' phải có dạng YYYY-MM-DD.");
+  const from = a.from == null ? addDays(to, -29) : a.from;
+  if (!validDate(from)) throw new ArgError("'from' phải có dạng YYYY-MM-DD.");
+  if (from > to) throw new ArgError("'from' phải trước hoặc bằng 'to'.");
+  if (daysBetween(from, to) > MAX_DAYS) throw new ArgError("Khoảng thời gian tối đa 366 ngày.");
+  return { from, to, defaulted: a.from == null || a.to == null };
+}
+function parseKind(a: Record<string, unknown>) {
+  if (a.kind == null || a.kind === "") return null;
+  if (a.kind === "Lễ" || a.kind === "Học") return a.kind as "Lễ" | "Học";
+  throw new ArgError("'kind' chỉ nhận 'Lễ' (Thánh lễ) hoặc 'Học' (Giáo lý).");
+}
+function parseClass(a: Record<string, unknown>) {
+  if (a.class_name == null || a.class_name === "") return null;
+  if (typeof a.class_name !== "string" || a.class_name.length > 40) throw new ArgError("'class_name' không hợp lệ.");
+  return a.class_name.trim();
+}
+function parseLimit(a: Record<string, unknown>, def: number, max: number) {
+  if (a.limit == null) return def;
+  const n = Number(a.limit);
+  if (!Number.isInteger(n) || n < 1) throw new ArgError("'limit' phải là số nguyên dương.");
+  return Math.min(n, max);
+}
+
+const nameOf = (s: Student) => [s.saint_name, s.full_name].filter(Boolean).join(" ");
+// Mức 2: chỉ mã + lớp. Mức 3: thêm tên.
+const who = (s: Student, ctx: ToolCtx) => (ctx.level === 3 ? { code: s.code, name: nameOf(s), class: s.class_name } : { code: s.code, class: s.class_name });
+
+// Nạp dữ liệu và dựng "lõi quy tắc" cho một khoảng ngày.
+async function load(ctx: ToolCtx, from: string, to: string, kind: "Lễ" | "Học" | null, className: string | null) {
+  const today = vnToday(ctx.now);
+  const hol = await ctx.ds.holidays();
+  const core = Core.create({ today: () => today, holidays: () => hol });
+  const allMasses = await ctx.ds.masses(from, to);
+  const masses = allMasses.filter((m) => (!kind || core.kindOf(m) === kind) && core.countable(m));
+  const att = masses.length ? await ctx.ds.attendance(masses.map((m) => m.id)) : [];
+  const went = new Set(att.map((r) => `${r.mass_id}:${r.student_id}`));
+  let students = await ctx.ds.students();
+  if (className) students = students.filter((s) => plain(s.class_name) === plain(className));
+  const days = core.groupDays(masses);
+  return { core, today, days, closedDays: days.filter((d: { closed: boolean }) => d.closed), openDays: days.filter((d: { closed: boolean }) => !d.closed), went, students, masses, holidayMasses: allMasses.filter((m) => !core.countable(m)).length };
+}
+
+const RULE_TEXT = "Một ngày sinh hoạt là một buổi (nhiều lượt trong ngày vẫn là một buổi). Có mặt ít nhất một lượt thì tính là đã dự buổi. Chỉ tính ngày đã kết thúc; ngày chưa kết thúc không ai bị tính vắng. Ngày nghỉ toàn bộ không vào mẫu số. Em chỉ được tính từ ngày vào sinh hoạt đến ngày nghỉ (nếu có).";
+const FORMULA = "Tỷ lệ chuyên cần = số buổi đã dự / số buổi phải dự, làm tròn đến 1%.";
+
+function envelope(r: { from: string; to: string; defaulted?: boolean }, ctx: ToolCtx, extra: Record<string, unknown>, rows: number, scope: Record<string, unknown> = {}) {
+  return {
+    scope: { from: r.from, to: r.to, range_defaulted_to_last_30_days: Boolean(r.defaulted), ...scope },
+    as_of: vnToday(ctx.now),
+    rule_version: Core.RULE_VERSION,
+    rule: RULE_TEXT,
+    formula: FORMULA,
+    rows_read: rows,
+    data_level: ctx.level,
+    ...extra,
+  };
+}
+
+const rangeProps = {
+  from: { type: "STRING", description: "Ngày bắt đầu, dạng YYYY-MM-DD. Bỏ trống = 29 ngày trước 'to'." },
+  to: { type: "STRING", description: "Ngày kết thúc, dạng YYYY-MM-DD. Bỏ trống = hôm nay." },
+};
+const classProp = { class_name: { type: "STRING", description: "Tên lớp, ví dụ 'TS1'. Bỏ trống = tất cả các lớp." } };
+const kindProp = { kind: { type: "STRING", description: "'Lễ' = chỉ Thánh lễ, 'Học' = chỉ Giáo lý. Bỏ trống = cả hai." } };
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "OBJECT", properties, required });
+
+// ----- các công cụ -----
+const getAttendanceSummary: ToolDef = {
+  name: "get_attendance_summary",
+  description: "Tổng hợp chuyên cần của toàn bộ (hoặc một lớp) trong một khoảng ngày: số buổi đã diễn ra, số em-buổi phải dự, đã dự, vắng, tỷ lệ chuyên cần, và chi tiết từng ngày. Dùng cho câu hỏi như 'tháng này chuyên cần thế nào', 'buổi gần nhất bao nhiêu em có mặt'.",
+  parameters: obj({ ...rangeProps, ...classProp, ...kindProp }),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a); const cls = parseClass(a);
+    const L = await load(ctx, r.from, r.to, kind, cls);
+    const g = L.core.summarizeGroup(L.students, L.closedDays, L.went);
+    const perDay = L.closedDays.slice(0, 60).map((day: { date: string; masses: unknown[] }) => {
+      let eligible = 0, full = 0, partial = 0, absent = 0;
+      L.students.forEach((s: Student) => { const x = L.core.dayResult(s, day, L.went); if (!x.state) return; eligible++; if (x.state === "full") full++; else if (x.state === "partial") partial++; else if (x.state === "absent") absent++; });
+      const attended = full + partial;
+      return { date: day.date, lượt: day.masses.length, phải_dự: eligible, đã_dự: attended, đủ_lượt: full, một_phần: partial, vắng_cả_buổi: absent, tỷ_lệ: eligible ? Math.round((attended / eligible) * 100) : null };
+    });
+    const text = `Từ ${r.from} đến ${r.to}${cls ? `, lớp ${cls}` : ", tất cả các lớp"}: ${g.daysClosed} buổi đã diễn ra, ${g.students} em, ${g.attended}/${g.required} em-buổi có mặt, ${g.absent} em-buổi vắng cả buổi, chuyên cần ${g.rate == null ? "chưa có dữ liệu" : g.rate + "%"}.`;
+    return envelope(r, ctx, {
+      summary_text: text,
+      so_buổi_đã_diễn_ra: g.daysClosed, so_buổi_chưa_kết_thúc_không_tính: L.openDays.length, số_em: g.students,
+      em_buổi_phải_dự: g.required, em_buổi_đã_dự: g.attended, em_buổi_đủ_lượt: g.full, em_buổi_một_phần: g.partial, em_buổi_vắng_cả_buổi: g.absent,
+      tỷ_lệ_chuyên_cần_phần_trăm: g.rate,
+      ngày_nghỉ_toàn_bộ_bị_loại_số_lượt: L.holidayMasses,
+      chi_tiết_từng_ngày: perDay, chi_tiết_bị_cắt_bớt: L.closedDays.length > perDay.length,
+    }, L.masses.length + L.students.length, { class: cls ?? "tất cả", kind: kind ?? "cả hai" });
+  },
+};
+
+const getClassAttendanceStats: ToolDef = {
+  name: "get_class_attendance_stats",
+  description: "So sánh chuyên cần giữa các lớp trong một khoảng ngày (mỗi lớp: số em, em-buổi phải dự, đã dự, vắng, tỷ lệ). Dùng cho 'lớp nào chuyên cần nhất/kém nhất'.",
+  parameters: obj({ ...rangeProps, ...kindProp }),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a);
+    const L = await load(ctx, r.from, r.to, kind, null);
+    const byClass = new Map<string, Student[]>();
+    L.students.forEach((s: Student) => { const k = s.class_name || "(chưa có lớp)"; (byClass.get(k) ?? byClass.set(k, []).get(k)!).push(s); });
+    const rows = [...byClass.entries()].map(([lop, list]) => {
+      const g = L.core.summarizeGroup(list, L.closedDays, L.went);
+      return { lớp: lop, số_em: g.students, em_buổi_phải_dự: g.required, em_buổi_đã_dự: g.attended, em_buổi_vắng_cả_buổi: g.absent, tỷ_lệ_phần_trăm: g.rate };
+    }).sort((x, y) => (x.tỷ_lệ_phần_trăm ?? 101) - (y.tỷ_lệ_phần_trăm ?? 101) || x.lớp.localeCompare(y.lớp, "vi"));
+    const text = `Từ ${r.from} đến ${r.to}, ${L.closedDays.length} buổi đã diễn ra. ` + rows.map((x) => `${x.lớp}: ${x.tỷ_lệ_phần_trăm == null ? "chưa có dữ liệu" : x.tỷ_lệ_phần_trăm + "%"} (${x.em_buổi_đã_dự}/${x.em_buổi_phải_dự})`).join("; ") + ".";
+    return envelope(r, ctx, { summary_text: text, so_buổi_đã_diễn_ra: L.closedDays.length, các_lớp_xếp_từ_thấp_đến_cao: rows }, L.masses.length + L.students.length, { kind: kind ?? "cả hai" });
+  },
+};
+
+const listNeedingAttention: ToolDef = {
+  name: "list_students_needing_attention",
+  description: "Liệt kê học sinh cần quan tâm: vắng cả buổi liên tiếp từ N buổi trở lên (tính lùi từ buổi đã kết thúc gần nhất trong khoảng) và/hoặc có tỷ lệ chuyên cần thấp hơn ngưỡng. Dùng cho 'em nào vắng liên tục', 'ai cần liên hệ'.",
+  parameters: obj({ ...rangeProps, ...classProp, ...kindProp, min_absent_streak: { type: "INTEGER", description: "Số buổi vắng liên tiếp tối thiểu để liệt kê. Mặc định 3." }, max_rate_percent: { type: "INTEGER", description: "Chỉ liệt kê em có tỷ lệ chuyên cần ≤ giá trị này (0-100). Bỏ trống = không lọc theo tỷ lệ." }, limit: { type: "INTEGER", description: "Số em tối đa trả về (1-30). Mặc định 15." } }),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a); const cls = parseClass(a); const limit = parseLimit(a, 15, 30);
+    const minStreak = a.min_absent_streak == null ? 3 : Number(a.min_absent_streak);
+    if (!Number.isInteger(minStreak) || minStreak < 1 || minStreak > 52) throw new ArgError("'min_absent_streak' phải từ 1 đến 52.");
+    const maxRate = a.max_rate_percent == null ? null : Number(a.max_rate_percent);
+    if (maxRate != null && (!Number.isFinite(maxRate) || maxRate < 0 || maxRate > 100)) throw new ArgError("'max_rate_percent' phải từ 0 đến 100.");
+    const L = await load(ctx, r.from, r.to, kind, cls);
+    const rows = L.students.map((s: Student) => {
+      const t = L.core.summarizeDays(s, L.closedDays, L.went);
+      return { s, t, streak: L.core.absentStreak(s, L.closedDays, L.went) };
+    }).filter((x: { t: { required: number; rate: number | null }; streak: number }) => x.t.required > 0 && (x.streak >= minStreak || (maxRate != null && x.t.rate != null && x.t.rate <= maxRate)))
+      .sort((x: { streak: number; t: { rate: number } }, y: { streak: number; t: { rate: number } }) => y.streak - x.streak || x.t.rate - y.t.rate);
+    const shown = rows.slice(0, limit).map((x: { s: Student; t: { required: number; attended: number; absent: number; rate: number | null }; streak: number }) => ({
+      ...who(x.s, ctx), vắng_liên_tiếp_buổi: x.streak, buổi_phải_dự: x.t.required, buổi_đã_dự: x.t.attended, buổi_vắng: x.t.absent, tỷ_lệ_phần_trăm: x.t.rate,
+    }));
+    const text = `Từ ${r.from} đến ${r.to}${cls ? `, lớp ${cls}` : ""}: ${rows.length} em thỏa điều kiện (vắng liên tiếp từ ${minStreak} buổi${maxRate != null ? ` hoặc chuyên cần ≤ ${maxRate}%` : ""}), hiển thị ${shown.length}. Xét trên ${L.closedDays.length} buổi đã diễn ra.`;
+    return envelope(r, ctx, { summary_text: text, so_buổi_đã_diễn_ra_trong_khoảng: L.closedDays.length, tổng_số_em_thỏa_điều_kiện: rows.length, số_em_hiển_thị: shown.length, học_sinh: shown, lưu_ý: "Vắng liên tiếp chỉ tính trong khoảng ngày đã chọn." }, L.masses.length + L.students.length, { class: cls ?? "tất cả", kind: kind ?? "cả hai", min_absent_streak: minStreak });
+  },
+};
+
+function resolveStudent(list: Student[], a: Record<string, unknown>, ctx: ToolCtx): { one?: Student; many?: Student[]; error?: string } {
+  const code = typeof a.student_code === "string" ? a.student_code.trim().toUpperCase() : "";
+  const name = typeof a.name === "string" ? a.name.trim() : "";
+  if (code) { const s = list.find((x) => x.code.toUpperCase() === code); return s ? { one: s } : { error: `Không tìm thấy mã ${code}.` }; }
+  if (name) {
+    if (ctx.level !== 3) return { error: "Ở chế độ bảo mật hiện tại chỉ tra cứu được bằng mã học sinh (ví dụ HS0001). Hãy hỏi người dùng mã học sinh." };
+    const q = plain(name);
+    const hit = list.filter((x) => plain(nameOf(x)).includes(q));
+    if (hit.length === 1) return { one: hit[0] };
+    if (hit.length === 0) return { error: "Không tìm thấy học sinh nào khớp tên này." };
+    return { many: hit.slice(0, 8) };
+  }
+  return { error: "Cần 'student_code' (mã HS) hoặc 'name'." };
+}
+
+const studentProps = { student_code: { type: "STRING", description: "Mã học sinh, ví dụ HS0001." }, name: { type: "STRING", description: "Tên học sinh (chỉ dùng được khi hệ thống bật chế độ có tên)." } };
+
+const getStudentAttendance: ToolDef = {
+  name: "get_student_attendance",
+  description: "Chuyên cần của MỘT học sinh trong một khoảng ngày: số buổi phải dự, đã dự, vắng, tỷ lệ, và kết quả từng ngày (có mặt đủ / một phần / vắng / chưa kết thúc).",
+  parameters: obj({ ...studentProps, ...rangeProps, ...kindProp }),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a);
+    const all = await ctx.ds.students();
+    const f = resolveStudent(all, a, ctx);
+    if (f.error) return { error: f.error };
+    if (f.many) return { cần_chọn_một: f.many.map((s) => who(s, ctx)), summary_text: "Có nhiều học sinh khớp tên, hãy hỏi người dùng chọn một em (theo mã)." };
+    const s = f.one!;
+    const L = await load(ctx, r.from, r.to, kind, null);
+    const t = L.core.summarizeDays(s, L.closedDays, L.went);
+    const perDay = L.days.slice(0, 60).map((day: { date: string; masses: { id: number }[] }) => {
+      const x = L.core.dayResult(s, day, L.went);
+      const label = { full: "có mặt đủ", partial: "có mặt một phần", absent: "vắng cả buổi", open: "chưa kết thúc" } as Record<string, string>;
+      return { date: day.date, kết_quả: x.state ? label[x.state] : "không thuộc danh sách ngày này", lượt_có_mặt: x.present, tổng_lượt: x.total };
+    });
+    const text = `${s.code}, từ ${r.from} đến ${r.to}: phải dự ${t.required} buổi, đã dự ${t.attended}, vắng ${t.absent}, chuyên cần ${t.rate == null ? "chưa có dữ liệu" : t.rate + "%"}.`;
+    return envelope(r, ctx, { summary_text: text, học_sinh: who(s, ctx), buổi_phải_dự: t.required, buổi_đã_dự: t.attended, buổi_có_mặt_đủ: t.full, buổi_có_mặt_một_phần: t.partial, buổi_vắng_cả_buổi: t.absent, buổi_chưa_kết_thúc_không_tính: t.open, tỷ_lệ_phần_trăm: t.rate, chi_tiết_từng_ngày: perDay, chi_tiết_bị_cắt_bớt: L.days.length > perDay.length }, L.masses.length + 1, { kind: kind ?? "cả hai" });
+  },
+};
+
+const searchStudents: ToolDef = {
+  name: "search_students",
+  description: "Tìm học sinh theo mã, lớp (và theo tên nếu hệ thống bật chế độ có tên). Trả về mã, lớp, trạng thái sinh hoạt. Không trả thông tin liên lạc.",
+  parameters: obj({ query: { type: "STRING", description: "Mã HS hoặc (nếu được bật) một phần tên." }, ...classProp, limit: { type: "INTEGER", description: "Tối đa 1-20, mặc định 10." } }),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const cls = parseClass(a); const limit = parseLimit(a, 10, 20);
+    const q = typeof a.query === "string" ? plain(a.query) : "";
+    let list = await ctx.ds.students();
+    if (cls) list = list.filter((s) => plain(s.class_name) === plain(cls));
+    if (q) list = list.filter((s) => plain(s.code).includes(q) || (ctx.level === 3 && plain(nameOf(s)).includes(q)));
+    const shown = list.slice(0, limit).map((s) => ({ ...who(s, ctx), đang_sinh_hoạt: s.active }));
+    return { summary_text: `Tìm thấy ${list.length} học sinh, hiển thị ${shown.length}.`, as_of: vnToday(ctx.now), data_level: ctx.level, tổng_số_khớp: list.length, học_sinh: shown, ...(q && ctx.level !== 3 && !/^hs/i.test(String(a.query)) ? { lưu_ý: "Chế độ hiện tại chỉ tìm theo mã HS và lớp, không tìm theo tên." } : {}) };
+  },
+};
+
+export const TOOLS: ToolDef[] = [getAttendanceSummary, getClassAttendanceStats, listNeedingAttention, getStudentAttendance, searchStudents];
+export const toGeminiDeclarations = (defs: ToolDef[]) => [{ functionDeclarations: defs.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }];
+
+// Chạy một công cụ: kiểm tra tên, quyền, tham số; mọi lỗi trả về dạng {error} để AI nói lại với người dùng (không làm sập cuộc trò chuyện).
+export async function runTool(defs: ToolDef[], name: string, args: unknown, ctx: ToolCtx): Promise<{ result: Record<string, unknown>; ok: boolean }> {
+  const t = allowedTools(defs, ctx.role).find((x) => x.name === name);
+  if (!t) return { ok: false, result: { error: "Công cụ không tồn tại hoặc vai trò hiện tại không được dùng." } };
+  const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+  try {
+    return { ok: true, result: await t.run(a, ctx) };
+  } catch (e) {
+    if (e instanceof ArgError) return { ok: false, result: { error: e.message } };
+    if (e instanceof TooMuch) return { ok: false, result: { error: "Phạm vi dữ liệu quá lớn. Hãy hỏi khoảng thời gian ngắn hơn hoặc theo từng lớp." } };
+    return { ok: false, result: { error: "Không đọc được dữ liệu lúc này. Thử lại sau." } };
+  }
+}
