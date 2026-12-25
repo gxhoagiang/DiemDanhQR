@@ -788,3 +788,9 @@ body.ai-open .head-buttons #ai-fab { display: inline-flex; }
 .rows .scan-row > .avatar { flex: none !important; width: 36px; min-width: 36px; max-width: 36px; }
 .chart > svg .pt-label { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
 @media (max-width: 1100px) and (min-width: 701px) { .watch-grid > .panel:last-child { grid-column: 1 / -1 !important; } }
+
+/* ===== V26: buổi sinh hoạt = một ngày ===== */
+.tag.partial { background: #fdf1de; color: #8a5a00; }
+.mi-acts { margin: 8px 0 0; font-size: 13px; color: var(--muted, #5b6577); }
+.mi-acts b { color: var(--text, #1a2233); font-weight: 600; }
+.mi-acts .cur { text-decoration: underline; text-underline-offset: 3px; }

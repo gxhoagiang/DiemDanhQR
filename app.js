@@ -124,6 +124,64 @@ function isEligible(s, m) {
 // Loại buổi: "Lễ" = Thánh lễ (cột TL), "Học" = Giáo lý (cột GL)
 const KIND_TAG = { Lễ: "TL", Học: "GL" };
 const kindOf = (mass) => (mass.kind === "Học" ? "Học" : "Lễ");
+
+// ===== BUỔI SINH HOẠT = MỘT NGÀY =====
+// Mỗi dòng của bảng masses là một LƯỢT điểm danh (Thánh lễ, Giáo lý...). Một ngày có thể có nhiều lượt
+// nhưng chỉ là MỘT buổi sinh hoạt. Mọi số liệu "số buổi / buổi vắng / chuyên cần" phải đi qua các hàm dưới đây
+// để các trang thống nhất. Dữ liệu gốc (từng lượt, từng lượt quét) không bị gộp hay sửa.
+//   Ngày đã hoàn tất  = mọi lượt trong ngày đã kết thúc (hoặc ngày đã qua). Chưa hoàn tất thì không ai bị tính vắng.
+//   Vắng cả buổi      = vắng TẤT CẢ các lượt của một ngày đã hoàn tất.
+//   Có mặt đủ         = có mặt mọi lượt. Có mặt một phần = có mặt ít nhất 1 lượt nhưng không đủ.
+// Cách tính CHUYÊN CẦN với "có mặt một phần" chờ Ban điều hành xác nhận. Tạm thời: có mặt một phần vẫn tính là đã dự buổi
+// (không bị tính vắng, không quy đổi nửa buổi). Muốn đổi thành "chỉ đủ lượt mới tính" thì sửa đúng hằng số này.
+const PARTIAL_COUNTS_AS_ATTENDED = true;
+
+// Gom các lượt thành các ngày sinh hoạt, ngày mới xếp trên. `closed`: mọi lượt trong ngày đã kết thúc.
+function groupDays(list) {
+  const map = new Map();
+  list.forEach((m) => {
+    if (!map.has(m.mass_date)) map.set(m.mass_date, { date: m.mass_date, masses: [] });
+    map.get(m.mass_date).masses.push(m);
+  });
+  const order = (m) => (kindOf(m) === "Lễ" ? 0 : 1);
+  return [...map.values()]
+    .map((d) => {
+      const masses = d.masses.sort((a, b) => order(a) - order(b) || a.id - b.id);
+      return { date: d.date, masses, closed: masses.every(isClosed) };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+// Kết quả của MỘT em trong MỘT ngày. `went` là Set các chuỗi "idLượt:idEm".
+//   state: null (em không thuộc danh sách hôm đó) | "open" (ngày chưa hoàn tất) | "full" | "partial" | "absent"
+function dayResult(s, day, went) {
+  const total = day.masses.length;
+  const present = day.masses.filter((m) => went.has(m.id + ":" + s.id)).length;
+  if (!isEligible(s, { mass_date: day.date })) return { state: null, present, total };
+  if (!day.closed) return { state: "open", present, total };
+  return { state: present === total ? "full" : present > 0 ? "partial" : "absent", present, total };
+}
+
+// Tổng hợp nhiều ngày cho một em. required = số buổi (ngày đã hoàn tất) em phải dự.
+function summarizeDays(s, days, went) {
+  const t = { required: 0, full: 0, partial: 0, absent: 0, open: 0, attended: 0, rate: null, daysWent: 0, activities: 0 };
+  days.forEach((day) => {
+    const r = dayResult(s, day, went);
+    t.activities += r.present;           // số lượt có mặt
+    if (r.present) t.daysWent++;         // số ngày có mặt ít nhất 1 lượt
+    if (r.state === "open") t.open++;
+    else if (r.state) { t.required++; t[r.state]++; }
+  });
+  t.attended = t.full + (PARTIAL_COUNTS_AS_ATTENDED ? t.partial : 0);
+  t.rate = t.required ? Math.round((t.attended / t.required) * 100) : null;
+  return t;
+}
+
+// Tên ngắn của một lượt trong ngày: "Thánh lễ" / "Giáo lý"; nếu ngày có 2 lượt cùng loại thì thêm tên lượt để phân biệt
+function actLabel(day, m) {
+  const base = kindOf(m) === "Lễ" ? "Thánh lễ" : "Giáo lý";
+  return day.masses.filter((x) => kindOf(x) === kindOf(m)).length > 1 ? `${base} "${m.title}"` : base;
+}
 const guessKind = (title) => (plain(title).includes("giao ly") ? "Học" : "Lễ");
 
 // Sắp xếp theo tên gọi (từ cuối), giống cách xếp danh sách lớp
@@ -830,15 +888,27 @@ async function openDetail(s) {
   $("detail").showModal();
 
   const rows = await run(db.from("attendance").select("mass_id").eq("student_id", s.id));
-  const masses = (await fetchAll(() => db.from("masses").select("*").order("mass_date", { ascending: false }).order("id", { ascending: false }), true))
-    .filter((m) => m.mass_date <= today() && isEligible(s, m)); // bỏ buổi sắp tới và buổi trước ngày em vào sinh hoạt
+  const past = (await fetchAll(() => db.from("masses").select("*").order("mass_date", { ascending: false }).order("id", { ascending: false }), true))
+    .filter((m) => m.mass_date <= today() && isEligible(s, m)); // bỏ buổi sắp tới, ngày nghỉ và buổi trước ngày em vào sinh hoạt
   if (current !== s) return;
-  const went = new Set(rows.map((r) => r.mass_id));
-  $("detail-info").textContent += ` · Có mặt ${masses.filter((m) => went.has(m.id)).length}/${masses.length} buổi`;
-  $("detail-history").replaceChildren(...masses.slice(0, 20).map((m) => {
+  const went = new Set(rows.map((r) => r.mass_id + ":" + s.id));
+  const days = groupDays(past); // một ngày = một buổi; các lượt điểm danh trong ngày vẫn hiện riêng bên dưới
+  const t = summarizeDays(s, days, went);
+  $("detail-info").textContent += ` · Có mặt ${t.attended}/${t.required} buổi`
+    + (t.partial ? ` (trong đó ${t.partial} buổi có mặt một phần)` : "")
+    + (t.absent ? ` · Vắng cả buổi: ${t.absent}` : "")
+    + (t.open ? ` · ${t.open} buổi chưa kết thúc, chưa tính` : "");
+  $("detail-history").replaceChildren(...days.slice(0, 20).map((day) => {
+    const r = dayResult(s, day, went);
+    const multi = day.masses.length > 1;
     const li = el("li");
-    const here = went.has(m.id);
-    li.append(el("span", `${showDate(m.mass_date)} - ${m.title}`), el("b", here ? "Có mặt" : "Vắng", "tag " + (here ? "present" : "absent")));
+    const who = el("span", `${showDate(day.date)} - ${day.masses.map((m) => m.title).join(" + ")}`);
+    if (multi) who.append(el("small", day.masses.map((m) => `${actLabel(day, m)}: ${went.has(m.id + ":" + s.id) ? "có mặt" : "vắng"}`).join(" · ")));
+    const [text, cls] = r.state === "open" ? [r.present ? "Chưa kết thúc (đã quét)" : "Chưa kết thúc", ""]
+      : r.state === "full" ? ["Có mặt", "present"]
+      : r.state === "partial" ? ["Có mặt một phần", "partial"]
+      : [multi ? "Vắng cả buổi" : "Vắng", "absent"];
+    li.append(who, el("b", text, "tag " + cls));
     return li;
   }));
 }
@@ -1221,40 +1291,37 @@ async function loadStats() {
   const kind = $("stats-kind").value;
   const allInMonth = masses.filter((m) => m.mass_date.startsWith(month) && (!kind || kindOf(m) === kind));
   const inMonth = allInMonth.filter(countable); // ngày nghỉ toàn bộ không phải buổi sinh hoạt
-  const holidayMasses = allInMonth.length - inMonth.length;
+  const holidayDays = new Set(allInMonth.filter((m) => !countable(m)).map((m) => m.mass_date)).size;
   const started = inMonth.filter((m) => m.mass_date <= today()); // buổi sắp tới không tính
   const rows = started.length
     ? await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", started.map((m) => m.id)))
     : [];
   if (run_ !== statsRun) return; // đã đổi lựa chọn trong lúc chờ
 
-  const closedMasses = started.filter(isClosed);
-  const closed = new Set(closedMasses.map((m) => m.id));
+  // Một ngày = một buổi: gom các lượt điểm danh cùng ngày (xem groupDays)
+  const days = groupDays(started);
+  const went = new Set(rows.map((r) => r.mass_id + ":" + r.student_id));
   const name = $("stats-class").value;
   stats = students
     .filter((s) => s.active && (!name || s.class_name === name))
     .map((s) => {
-      const mine = rows.filter((r) => r.student_id === s.id);
-      const went = mine.length;
-      // chỉ tính vắng ở các buổi đã kết thúc và em đã vào sinh hoạt
-      const wentClosed = new Set(mine.filter((r) => closed.has(r.mass_id)).map((r) => r.mass_id));
-      const absent = closedMasses.filter((m) => isEligible(s, m) && !wentClosed.has(m.id)).length;
-      // Chuyên cần = số buổi có mặt / số buổi phải tham dự (buổi đã kết thúc, em đã vào sinh hoạt, không tính ngày nghỉ)
-      const required = closedMasses.filter((m) => isEligible(s, m)).length;
-      const attended = closedMasses.filter((m) => isEligible(s, m) && wentClosed.has(m.id)).length;
-      const rate = required ? Math.round((attended / required) * 100) : null;
-      return { s, went: went, absent, required, rate };
+      const t = summarizeDays(s, days, went);
+      // Chuyên cần = số buổi có mặt / số buổi phải dự (buổi đã hoàn tất, em đã vào sinh hoạt, không tính ngày nghỉ)
+      return { s, went: t.daysWent, absent: t.absent, required: t.required, attended: t.attended, partial: t.partial, activities: t.activities, rate: t.rate };
     })
     .sort((a, b) => b.absent - a.absent); // vắng nhiều xếp trên
 
-  const upcoming = inMonth.length - started.length;
-  $("stats-summary").textContent = (started.length || upcoming ? `${started.length} buổi đã diễn ra trong tháng${upcoming ? ` (${upcoming} buổi sắp tới chưa tính)` : ""}, ${stats.length} em. Vắng nhiều xếp trên.` : "Không có buổi sinh hoạt trong tháng này.") +
-    (holidayMasses ? ` ${holidayMasses} buổi rơi vào ngày nghỉ toàn bộ, không tính.` : "");
-  $("stats-list").replaceChildren(...stats.map(({ s, went, absent, required, rate }) => {
+  const upcoming = new Set(inMonth.filter((m) => m.mass_date > today()).map((m) => m.mass_date)).size;
+  const sessionText = `${days.length} buổi sinh hoạt đã diễn ra trong tháng` + (started.length > days.length ? ` (${started.length} lượt điểm danh)` : "");
+  $("stats-summary").textContent = (days.length || upcoming ? `${sessionText}${upcoming ? ` (${upcoming} buổi sắp tới chưa tính)` : ""}, ${stats.length} em. Vắng nhiều xếp trên.` : "Không có buổi sinh hoạt trong tháng này.") +
+    (holidayDays ? ` ${holidayDays} ngày rơi vào ngày nghỉ toàn bộ, không tính.` : "");
+  $("stats-list").replaceChildren(...stats.map(({ s, went, absent, required, attended, partial, rate }) => {
     const li = el("li");
     const info = el("span", fullName(s));
-    info.append(el("small", `${s.code} · ${s.class_name} · ` + (rate === null ? "Không có buổi sinh hoạt" : `Chuyên cần ${rate}% (${required - absent}/${required})`)));
-    li.append(info, el("b", `Đi ${went}`, "tag present"), el("b", `Vắng ${absent}`, "tag absent"));
+    info.append(el("small", `${s.code} · ${s.class_name} · ` + (rate === null ? "Không có buổi sinh hoạt" : `Chuyên cần ${rate}% (${attended}/${required})`)));
+    li.append(info, el("b", `Đi ${went}`, "tag present"));
+    if (partial) li.append(el("b", `Một phần ${partial}`, "tag partial"));
+    li.append(el("b", `Vắng ${absent}`, "tag absent"));
     return li;
   }));
   await loadStreak(run_);
@@ -1262,14 +1329,15 @@ async function loadStats() {
 
 // Em vắng liên tiếp N buổi gần nhất (theo lớp và loại buổi đang chọn)
 async function loadStreak(run_ = statsRun) {
-  const limit = 12; // chỉ xét 12 buổi gần nhất
+  const limit = 12; // chỉ xét 12 buổi (ngày) gần nhất
   const n = Math.min(10, Math.max(2, Math.round(Number($("streak-n").value)) || 3));
   const kind = $("stats-kind").value;
   const name = $("stats-class").value;
-  const recent = masses.filter((m) => isClosed(m) && countable(m) && (!kind || kindOf(m) === kind)).slice(0, limit); // masses đã xếp mới → cũ
+  // Một ngày = một buổi; chỉ xét ngày đã hoàn tất (mọi lượt trong ngày đã kết thúc)
+  const recent = groupDays(masses.filter((m) => m.mass_date <= today() && countable(m) && (!kind || kindOf(m) === kind))).filter((d) => d.closed).slice(0, limit);
   const box = $("streak-box");
   if (recent.length < n) { box.hidden = true; return; }
-  const rows = await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", recent.map((m) => m.id)));
+  const rows = await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", recent.flatMap((d) => d.masses.map((m) => m.id))));
   if (run_ !== statsRun) return;
 
   const went = new Set(rows.map((r) => r.mass_id + ":" + r.student_id));
@@ -1277,9 +1345,10 @@ async function loadStreak(run_ = statsRun) {
     .filter((s) => s.active && (!name || s.class_name === name))
     .map((s) => {
       let streak = 0;
-      for (const m of recent) {
-        if (went.has(m.id + ":" + s.id)) break;
-        if (isEligible(s, m)) streak++; // buổi trước ngày em vào sinh hoạt thì bỏ qua
+      for (const day of recent) {
+        const r = dayResult(s, day, went);
+        if (r.present) break;       // có mặt ít nhất 1 lượt trong ngày thì không phải vắng cả buổi
+        if (r.state) streak++;      // ngày trước khi em vào sinh hoạt thì bỏ qua
       }
       return { s, streak };
     })
@@ -1288,7 +1357,7 @@ async function loadStreak(run_ = statsRun) {
 
   box.hidden = false;
   $("streak-text").textContent = list.length
-    ? `${list.length} em vắng từ ${n} buổi liên tiếp trở lên (tính ${recent.length} buổi gần nhất đã diễn ra). Em mới thêm vào danh sách có thể bị tính vắng cả những buổi trước khi có tên.`
+    ? `${list.length} em vắng cả buổi từ ${n} buổi liên tiếp trở lên (tính ${recent.length} buổi gần nhất đã diễn ra). Em mới thêm vào danh sách có thể bị tính vắng cả những buổi trước khi có tên.`
     : `Không có em nào vắng ${n} buổi liên tiếp. 🎉`;
   $("streak-list").replaceChildren(...list.map(({ s, streak }) => {
     const li = el("li");
@@ -1481,8 +1550,8 @@ $("report-print").addEventListener("click", async () => {
 
 $("export-stats").addEventListener("click", () => {
   downloadCsv(`thong-ke-${$("month").value}.csv`, [
-    ["Mã", "Tên thánh", "Họ và tên", "Lớp", "Số buổi đi", "Số buổi vắng"],
-    ...stats.map(({ s, went, absent }) => [s.code, s.saint_name, s.full_name, s.class_name, went, absent]),
+    ["Mã", "Tên thánh", "Họ và tên", "Lớp", "Số buổi đi", "Số buổi vắng", "Số buổi có mặt một phần", "Số lượt điểm danh có mặt", "Chuyên cần (%)"],
+    ...stats.map(({ s, went, absent, partial, activities, rate }) => [s.code, s.saint_name, s.full_name, s.class_name, went, absent, partial, activities, rate ?? ""]),
   ]);
 });
 
@@ -2912,29 +2981,45 @@ async function loadDashboardInner(silent) {
   const sel = masses.find((m) => m.id === massId());
 
   const real = masses.filter(countable);
-  const started = real.filter((m) => m.mass_date <= now).sort((a, b) => b.mass_date.localeCompare(a.mass_date) || b.id - a.id);
+  const started = real.filter((m) => m.mass_date <= now);
+  const startedDays = groupDays(started); // một ngày = một buổi sinh hoạt (mới → cũ)
   const period = $("dash-period").value;
   const daysAgo = (n) => { const d = new Date(now); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
   const yearStart = (now.slice(5, 7) >= "09" ? now.slice(0, 4) : String(Number(now.slice(0, 4)) - 1)) + "-09-01"; // năm học bắt đầu từ 1/9
-  const recent = (period[0] === "n" ? started.slice(0, Number(period.slice(1)))
-    : period === "y" ? started.filter((m) => m.mass_date >= yearStart)
-    : started.filter((m) => m.mass_date >= daysAgo(Number(period.slice(1))))).slice(0, 60);
-  // Buổi đã kết thúc ngay trước buổi đang chọn, cùng loại (Thánh lễ/Giáo lý) để so sánh
-  const prevMass = sel ? real.filter((m) => m.id !== sel.id && kindOf(m) === kindOf(sel) && isClosed(m) && (m.mass_date < sel.mass_date || (m.mass_date === sel.mass_date && m.id < sel.id)))
-    .sort((a, b) => b.mass_date.localeCompare(a.mass_date) || b.id - a.id)[0] : null;
-  const ids = [...new Set([...recent.map((m) => m.id), ...(sel ? [sel.id] : []), ...(prevMass ? [prevMass.id] : [])])];
+  const recentDays = (period[0] === "n" ? startedDays.slice(0, Number(period.slice(1)))
+    : period === "y" ? startedDays.filter((d) => d.date >= yearStart)
+    : startedDays.filter((d) => d.date >= daysAgo(Number(period.slice(1))))).slice(0, 60);
+  const recentMasses = recentDays.flatMap((d) => d.masses);
+  // Ngày của lượt đang chọn, và ngày đã hoàn tất ngay trước đó để so sánh
+  const selDay = sel ? groupDays(masses.filter((m) => m.mass_date === sel.mass_date))[0] : null;
+  const prevDay = sel ? groupDays(real.filter((m) => m.mass_date < sel.mass_date)).find((d) => d.closed) || null : null;
+  const ids = [...new Set([...recentMasses, ...(selDay ? selDay.masses : []), ...(prevDay ? prevDay.masses : [])].map((m) => m.id))];
   const rows = ids.length ? await fetchAll(() => db.from("attendance").select("student_id, mass_id, scanned_at, scanned_by").in("mass_id", ids)) : [];
   if (mine !== dashRun) return;
 
   const byMass = new Map(ids.map((id) => [id, new Set()]));
   rows.forEach((r) => byMass.get(r.mass_id)?.add(r.student_id));
+  const wentKeys = new Set(rows.map((r) => r.mass_id + ":" + r.student_id));
+  // Một LƯỢT điểm danh (dùng cho biểu đồ xu hướng và phần chi tiết từng lượt)
   const build = (m, onlyClass) => {
     const eligible = active.filter((s) => isEligible(s, m) && (!onlyClass || s.class_name === onlyClass));
     const went = eligible.filter((s) => byMass.get(m.id).has(s.id));
     return { m, eligible, went, eligSet: new Set(eligible.map((s) => s.id)), wentSet: new Set(went.map((s) => s.id)) };
   };
-  const perMass = recent.map((m) => build(m, ""));
-  const done = perMass.filter((p) => isClosed(p.m));
+  // Một NGÀY = một buổi sinh hoạt: went = có mặt ít nhất 1 lượt; full = có mặt đủ mọi lượt; attended = số em tính là đã dự buổi
+  const buildDay = (day, onlyClass) => {
+    const eligible = active.filter((s) => isEligible(s, { mass_date: day.date }) && (!onlyClass || s.class_name === onlyClass));
+    const res = eligible.map((s) => ({ s, r: dayResult(s, day, wentKeys) }));
+    const went = res.filter((x) => x.r.present > 0).map((x) => x.s);
+    const full = res.filter((x) => x.r.present === x.r.total).map((x) => x.s);
+    return {
+      day, eligible, went, full, partial: went.length - full.length, attended: PARTIAL_COUNTS_AS_ATTENDED ? went : full,
+      eligSet: new Set(eligible.map((s) => s.id)), wentSet: new Set(went.map((s) => s.id)),
+    };
+  };
+  const perDay = recentDays.map((d) => buildDay(d, ""));
+  const done = perDay.filter((p) => p.day.closed);
+  const perMass = recentMasses.map((m) => build(m, "")).sort((a, b) => a.m.mass_date.localeCompare(b.m.mass_date) || a.m.id - b.m.id).slice(-60);
   const pctOf = (n, d) => (d ? Math.round((n / d) * 100) : 0);
 
   // ----- Buổi đang chọn: 3 giai đoạn (chưa bắt đầu / đang điểm danh / đã hoàn thành) -----
@@ -2944,8 +3029,9 @@ async function loadDashboardInner(silent) {
     info.replaceChildren(emptyState("scan", "Chưa có buổi sinh hoạt nào", "Hãy tạo buổi ở mục Quét thẻ để bắt đầu điểm danh.", "div"));
     $("dash-stats").replaceChildren();
   } else {
-    cur = build(sel, scope);
-    const closed = isClosed(sel);
+    cur = buildDay(selDay, scope);
+    const closed = selDay.closed; // ngày hoàn tất khi mọi lượt trong ngày đã kết thúc
+    const multi = selDay.masses.length > 1;
     phase = closed ? "done" : sel.mass_date > now || cur.went.length === 0 ? "notstarted" : "ongoing";
     const PHASE = { done: ["Đã hoàn thành điểm danh", "done"], ongoing: ["Đang điểm danh", "ongoing"], notstarted: [sel.mass_date > now ? "Chưa diễn ra" : "Chưa bắt đầu điểm danh", "notstarted"] }[phase];
     const hol = holidayOn(sel.mass_date);
@@ -2960,14 +3046,25 @@ async function loadDashboardInner(silent) {
     const meter = el("div", "", "meter"), fill = el("div", "");
     fill.style.width = pctOf(cur.went.length, cur.eligible.length) + "%";
     meter.append(fill);
-    count.append(el("span", "Đã điểm danh"), el("b", `${cur.went.length} / ${cur.eligible.length}`), meter);
+    count.append(el("span", multi ? "Có mặt trong ngày" : "Đã điểm danh"), el("b", `${cur.went.length} / ${cur.eligible.length}`), meter);
     info.replaceChildren(top, count);
+    if (multi) { // các lượt điểm danh trong ngày vẫn hiện riêng
+      const acts = el("p", "", "mi-acts");
+      acts.append("Từng lượt điểm danh: ");
+      selDay.masses.forEach((m, i) => {
+        const b = build(m, scope);
+        if (i) acts.append(" · ");
+        acts.append(el("span", `${actLabel(selDay, m)} ${b.went.length}/${b.eligible.length}${isClosed(m) ? "" : " (chưa kết thúc)"}`, m.id === sel.id ? "cur" : ""));
+      });
+      info.append(acts);
+    }
     if (hol) info.append(el("p", `Ngày nghỉ "${hol.title}": buổi này không tính vào thống kê.`, "muted"));
 
-    const rate = pctOf(cur.went.length, cur.eligible.length);
-    const absent = cur.eligible.length - cur.went.length;
-    const prev = prevMass && phase === "done" ? build(prevMass, scope) : null;
-    const prevRate = prev && prev.eligible.length ? pctOf(prev.went.length, prev.eligible.length) : null;
+    const rate = pctOf(cur.attended.length, cur.eligible.length);
+    const absent = cur.eligible.length - cur.went.length; // vắng cả buổi = không có mặt lượt nào trong ngày
+    const prev = prevDay && phase === "done" ? buildDay(prevDay, scope) : null;
+    const prevRate = prev && prev.eligible.length ? pctOf(prev.attended.length, prev.eligible.length) : null;
+    const prevLabel = prevDay ? showDate(prevDay.date).slice(0, 5) : "";
     const ICON = {
       users: "M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
       ok: "M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 11l2 2 4-4",
@@ -2980,7 +3077,7 @@ async function loadDashboardInner(silent) {
     const delta = (diff, unit, badIfUp) => {
       if (diff === null) return null;
       const good = diff === 0 ? null : (diff > 0) !== !!badIfUp;
-      const d = el("span", diff === 0 ? `= bằng buổi trước (${prevMass.title})` : `${diff > 0 ? "▲" : "▼"} ${Math.abs(diff)}${unit} so với buổi trước (${prevMass.title})`, "delta " + (good === null ? "" : good ? "up" : "down"));
+      const d = el("span", diff === 0 ? `= bằng buổi trước (${prevLabel})` : `${diff > 0 ? "▲" : "▼"} ${Math.abs(diff)}${unit} so với buổi trước (${prevLabel})`, "delta " + (good === null ? "" : good ? "up" : "down"));
       return d;
     };
     const card = (label, value, note, tab, filter, tone, ico, icoColor, dl) => {
@@ -3000,14 +3097,14 @@ async function loadDashboardInner(silent) {
     const rmeter = el("div", "", "meter"), rfill = el("div", "");
     rfill.style.width = (phase === "notstarted" ? 0 : rate) + "%";
     rmeter.append(rfill);
-    rateCard.append(rmeter, el("em", phase === "done" ? `${cur.went.length} trên ${cur.eligible.length} em` : phase === "ongoing" ? "Buổi chưa kết thúc, chưa phải kết quả cuối" : "Chưa bắt đầu điểm danh"));
+    rateCard.append(rmeter, el("em", phase === "done" ? `${cur.attended.length} trên ${cur.eligible.length} em` : phase === "ongoing" ? "Buổi chưa kết thúc, chưa phải kết quả cuối" : "Chưa bắt đầu điểm danh"));
     const rd = delta(prevRate === null ? null : rate - prevRate, " điểm %");
     if (rd) rateCard.append(rd);
     const prevAbsent = prev ? prev.eligible.length - prev.went.length : null;
     $("dash-stats").replaceChildren(
       card("Tổng số học sinh", cur.eligible.length, scope ? `Lớp ${scope}` : `${active.length} em đang sinh hoạt`, "students", "", "", "users", "blue"),
-      card("Có mặt", cur.went.length, cur.went.length ? "Bấm để xem danh sách" : "Chưa có lượt quét nào", "list", "present", cur.went.length ? "good" : "", "ok", "green", delta(prev ? cur.went.length - prev.went.length : null, " em")),
-      card(phase === "done" ? "Vắng mặt" : "Chưa quét", absent, phase === "done" ? "Bấm để xem danh sách" : "Chưa tính là vắng khi buổi chưa kết thúc", "list", "absent", phase === "done" && absent ? "bad" : "", phase === "done" ? "no" : "wait", phase === "done" && absent ? "red" : "slate", phase === "done" ? delta(prevAbsent === null ? null : absent - prevAbsent, " em", true) : null),
+      card("Có mặt", cur.went.length, multi && cur.went.length ? (phase === "done" ? `Đủ ${cur.full.length} · một phần ${cur.partial}` : "Đã quét ít nhất 1 lượt trong ngày") : cur.went.length ? "Bấm để xem danh sách" : "Chưa có lượt quét nào", "list", "present", cur.went.length ? "good" : "", "ok", "green", delta(prev ? cur.went.length - prev.went.length : null, " em")),
+      card(phase === "done" ? (multi ? "Vắng cả buổi" : "Vắng mặt") : "Chưa quét", absent, phase === "done" ? (multi ? "Vắng mọi lượt. Bấm để xem từng lượt" : "Bấm để xem danh sách") : "Chưa tính là vắng khi buổi chưa kết thúc", "list", "absent", phase === "done" && absent ? "bad" : "", phase === "done" ? "no" : "wait", phase === "done" && absent ? "red" : "slate", phase === "done" ? delta(prevAbsent === null ? null : absent - prevAbsent, " em", true) : null),
       rateCard,
     );
   }
@@ -3016,7 +3113,7 @@ async function loadDashboardInner(silent) {
   const classNames = [...new Set(active.map((s) => s.class_name).filter(Boolean))];
   const classRows = classNames.map((name) => {
     let e = 0, w = 0;
-    done.forEach((p) => { e += p.eligible.filter((s) => s.class_name === name).length; w += p.went.filter((s) => s.class_name === name).length; });
+    done.forEach((p) => { e += p.eligible.filter((s) => s.class_name === name).length; w += p.attended.filter((s) => s.class_name === name).length; });
     const ce = cur ? cur.eligible.filter((s) => s.class_name === name).length : 0;
     const cw = cur ? cur.went.filter((s) => s.class_name === name).length : 0;
     return { name, e, w, pct: pctOf(w, e), ce, cw };
@@ -3027,7 +3124,7 @@ async function loadDashboardInner(silent) {
     const li = el("li", "", "class-row " + (!r.e ? "" : r.pct < 60 ? "low" : r.pct < 80 ? "mid" : "ok"));
     const head = el("div", "", "cr-head");
     head.append(el("b", r.name));
-    if (r.e) head.append(el("span", `${r.pct}%`, "pct"), el("small", `${r.w}/${r.e} lượt`, "muted"), ...(r.pct < 60 ? [el("span", "Cần chú ý", "tag absent")] : []));
+    if (r.e) head.append(el("span", `${r.pct}%`, "pct"), el("small", `${r.w}/${r.e} em-buổi`, "muted"), ...(r.pct < 60 ? [el("span", "Cần chú ý", "tag absent")] : []));
     else head.append(el("span", "Chưa có buổi hoàn thành", "tag"));
     li.append(head);
     if (r.e) { const m = el("div", "", "meter"), f = el("div", ""); f.style.width = r.pct + "%"; m.append(f); li.append(m); }
@@ -3051,7 +3148,7 @@ async function loadDashboardInner(silent) {
   renderCal();
 
   // ----- Xu hướng -----
-  const chrono = [...perMass].reverse();
+  const chrono = perMass; // từng LƯỢT điểm danh, cũ → mới
   const hasData = chrono.length >= 2 && chrono.some((p) => p.went.length > 0);
   if (!hasData) {
     $("dash-trend").replaceChildren(emptyState("chart", chrono.length < 2 ? "Chưa đủ buổi để vẽ xu hướng" : "Chưa có lượt điểm danh nào trong các buổi này", chrono.length < 2 ? "Cần ít nhất 2 buổi trong khoảng thời gian đã chọn." : "Biểu đồ sẽ hiện khi có dữ liệu điểm danh.", "div"));
@@ -3063,12 +3160,12 @@ async function loadDashboardInner(silent) {
       label: shortDay(p.m.mass_date),
       tip: `${showDate(p.m.mass_date)} · ${kindOf(p.m) === "Lễ" ? "Thánh lễ" : "Giáo lý"} · ${p.m.title}: ${p.went.length}/${p.eligible.length} em (${pctOf(p.went.length, p.eligible.length)}%)${isClosed(p.m) ? "" : " · chưa kết thúc"}`,
     })), pickMassFromDashboard, sel ? sel.id : null);
-    $("dash-trend-note").textContent = "Mỗi chấm là tỷ lệ có mặt của một buổi. Rê chuột để xem chi tiết, bấm vào chấm để chọn buổi đó.";
+    $("dash-trend-note").textContent = "Mỗi chấm là tỷ lệ có mặt của một lượt điểm danh (Thánh lễ hoặc Giáo lý). Rê chuột để xem chi tiết, bấm vào chấm để chọn lượt đó.";
   }
 
   // ----- Số buổi theo tháng (nằm trong mục thu gọn) -----
   const months = {};
-  real.forEach((m) => { const k = m.mass_date.slice(0, 7); months[k] = (months[k] || 0) + 1; });
+  new Set(real.map((m) => m.mass_date)).forEach((d) => { const k = d.slice(0, 7); months[k] = (months[k] || 0) + 1; }); // một ngày = một buổi
   const mk = Object.keys(months).sort().slice(-6);
   if (mk.length < 2) $("dash-month").replaceChildren(emptyState("calendar", "Chưa đủ dữ liệu", "Cần buổi sinh hoạt ở ít nhất 2 tháng.", "div"));
   else drawBars($("dash-month"), mk.map((k) => ({ label: k.slice(5) + "/" + k.slice(2, 4), value: months[k] })));

@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <div id="popup" role="status" aria-live="polite"></div>
@@ -387,6 +387,7 @@
         </div>
         <label>Cảnh báo khi vắng liên tiếp từ <input id="streak-n" type="number" min="2" max="10" value="3"> buổi</label>
         <p id="stats-summary" class="muted"></p>
+        <p class="muted">Quy tắc tính: một ngày sinh hoạt là một buổi, dù có nhiều lượt điểm danh (Thánh lễ, Giáo lý...). Chỉ tính vắng khi em vắng tất cả các lượt của ngày đã kết thúc. Có mặt một phần (có lượt này, vắng lượt kia) vẫn tính là đã dự buổi và không bị tính vắng.</p>
         <h2 class="gap">Báo cáo theo mẫu bản thông báo</h2>
         <p class="muted">Theo tháng và lớp đang chọn ở trên (chọn "Tất cả các lớp" thì mỗi lớp một trang/một sheet). Có mặt ghi ✓, vắng ghi X.</p>
         <button id="report-excel" class="ghost need-edit">Xuất Excel báo cáo tháng</button>
@@ -512,7 +513,7 @@
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=25"></script>
-  <script src="ai.js?v=25"></script>
+  <script src="app.js?v=26"></script>
+  <script src="ai.js?v=26"></script>
 </body>
 </html>
