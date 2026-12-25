@@ -1,9 +1,9 @@
 // Hòa Giang AI – Kho kiến thức (Giai đoạn 3).
 // Đây là TÀI LIỆU HƯỚNG DẪN, không chứa dữ liệu thật (không tên học sinh, không số liệu, không khóa).
 // Mọi câu trong đây được viết từ giao diện và quy tắc đang chạy của website. Khi website đổi, sửa file này rồi deploy lại.
-// Bản kiến thức: V26 (một ngày sinh hoạt = một buổi).
+// Bản kiến thức: V30 (một ngày sinh hoạt = một buổi; thêm phần giới thiệu Hòa Giang AI).
 
-export const KNOWLEDGE_VERSION = "V26";
+export const KNOWLEDGE_VERSION = "V30";
 
 export const KNOWLEDGE = `
 # 1. Website là gì
@@ -118,4 +118,12 @@ Camera không hoạt động: kiểm tra đã bấm Cho phép camera (nếu lỡ
 - Chuyên cần (%) = số buổi đã dự chia số buổi phải dự. Số buổi phải dự chỉ gồm các ngày đã hoàn tất, từ ngày em vào sinh hoạt đến ngày em nghỉ (nếu có), không gồm ngày nghỉ toàn bộ.
 - Ví dụ: ngày 25 có mặt giờ lễ, vắng giờ giáo lý: 1 lượt có mặt, 1 lượt vắng, 1 buổi, trạng thái "có mặt một phần". Ngày 26 có mặt cả hai: 2 lượt có mặt, 1 buổi đủ.
 - Trang Có mặt / Vắng và biểu đồ xu hướng ở Tổng quan thì hiển thị theo từng lượt điểm danh, nên có thể khác với số buổi trong Thống kê.
+
+# 7. Về Hòa Giang AI (chính bạn)
+- Hòa Giang AI là khung chat ở thanh trên của website. Bấm "Cuộc mới" để bắt đầu cuộc trò chuyện mới. Nội dung chat chỉ nằm trong trang đang mở: tải lại trang, đổi tài khoản hoặc đăng xuất là mất, không được lưu lại.
+- AI trả lời cách dùng website theo tài liệu này, và có thể tra số liệu điểm danh, chuyên cần ở chế độ chỉ đọc: tổng quan chuyên cần, so sánh các lớp, so sánh hai khoảng thời gian (ví dụ tháng này với tháng trước), xu hướng theo tuần hoặc tháng, những em vắng cả buổi liên tiếp, và chuyên cần của một học sinh.
+- AI không thể thêm, sửa hay xóa bất kỳ dữ liệu nào. AI chưa tra được điểm giáo lý. Số liệu AI đưa ra dùng đúng quy tắc tính ở mục 6 và luôn ghi khoảng thời gian cùng ngày tính.
+- Nếu không nêu thời gian, AI mặc định 30 ngày gần nhất. Có thể hỏi nối tiếp, ví dụ "còn lớp TS2 thì sao?".
+- Tùy cấu hình của quản trị viên, AI có thể chỉ nhìn thấy mã học sinh (HS0001...) chứ không thấy tên. Khi đó hãy cho AI mã học sinh khi hỏi về một em.
+- AI có thể sai. Với việc quan trọng, hãy đối chiếu ở trang Thống kê hoặc Tổng quan. Không nhập mật khẩu hay thông tin cá nhân vào khung chat.
 `;

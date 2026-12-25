@@ -174,7 +174,7 @@ const listNeedingAttention: ToolDef = {
     const maxRate = a.max_rate_percent == null ? null : Number(a.max_rate_percent);
     if (maxRate != null && (!Number.isFinite(maxRate) || maxRate < 0 || maxRate > 100)) throw new ArgError("'max_rate_percent' phải từ 0 đến 100.");
     const L = await load(ctx, r.from, r.to, kind, cls);
-    const rows = L.students.map((s: Student) => {
+    const rows = L.students.filter((s: Student) => s.active).map((s: Student) => {
       const t = L.core.summarizeDays(s, L.closedDays, L.went);
       return { s, t, streak: L.core.absentStreak(s, L.closedDays, L.went) };
     }).filter((x: { t: { required: number; rate: number | null }; streak: number }) => x.t.required > 0 && (x.streak >= minStreak || (maxRate != null && x.t.rate != null && x.t.rate <= maxRate)))
@@ -244,7 +244,87 @@ const searchStudents: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [getAttendanceSummary, getClassAttendanceStats, listNeedingAttention, getStudentAttendance, searchStudents];
+
+// ----- công cụ nâng cao: so sánh, xu hướng, tổng quan (mọi phép tính do code làm) -----
+const pct = (a: number | null, b: number | null) => (a == null || b == null ? null : b - a);
+const direction = (d: number | null) => (d == null ? "chưa đủ dữ liệu để so sánh" : d > 2 ? "tăng" : d < -2 ? "giảm" : "gần như không đổi");
+const weekStart = (iso: string) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
+
+function reqRange(a: Record<string, unknown>, fk: string, tk: string) {
+  const f = a[fk], t = a[tk];
+  if (!validDate(f) || !validDate(t)) throw new ArgError(`'${fk}' và '${tk}' bắt buộc, dạng YYYY-MM-DD.`);
+  if (f > t) throw new ArgError(`'${fk}' phải trước hoặc bằng '${tk}'.`);
+  if (daysBetween(f, t) > MAX_DAYS) throw new ArgError("Mỗi khoảng thời gian tối đa 366 ngày.");
+  return { from: f, to: t };
+}
+const periodOf = (L: Awaited<ReturnType<typeof load>>, r: { from: string; to: string }) => {
+  const g = L.core.summarizeGroup(L.students, L.closedDays, L.went);
+  return { từ: r.from, đến: r.to, số_buổi_đã_diễn_ra: g.daysClosed, em_buổi_phải_dự: g.required, em_buổi_đã_dự: g.attended, em_buổi_vắng_cả_buổi: g.absent, tỷ_lệ_phần_trăm: g.rate as number | null };
+};
+
+const comparePeriods: ToolDef = {
+  name: "compare_periods",
+  description: "So sánh chuyên cần giữa HAI khoảng thời gian (ví dụ tháng này với tháng trước) cho toàn bộ hoặc một lớp. Trả về số liệu từng kỳ và mức chênh (điểm phần trăm) do hệ thống tính sẵn. Dùng cho 'so với tháng trước', 'tăng hay giảm'.",
+  parameters: obj({ from_a: { type: "STRING", description: "Kỳ A (thường là kỳ cũ): ngày bắt đầu YYYY-MM-DD." }, to_a: { type: "STRING", description: "Kỳ A: ngày kết thúc." }, from_b: { type: "STRING", description: "Kỳ B (thường là kỳ mới): ngày bắt đầu." }, to_b: { type: "STRING", description: "Kỳ B: ngày kết thúc." }, ...classProp, ...kindProp }, ["from_a", "to_a", "from_b", "to_b"]),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const ra = reqRange(a, "from_a", "to_a"), rb = reqRange(a, "from_b", "to_b");
+    const kind = parseKind(a), cls = parseClass(a);
+    const [La, Lb] = [await load(ctx, ra.from, ra.to, kind, cls), await load(ctx, rb.from, rb.to, kind, cls)];
+    const A = periodOf(La, ra), B = periodOf(Lb, rb);
+    const d = pct(A.tỷ_lệ_phần_trăm, B.tỷ_lệ_phần_trăm);
+    const text = `Kỳ A (${ra.from} đến ${ra.to}): ${A.tỷ_lệ_phần_trăm == null ? "chưa có dữ liệu" : A.tỷ_lệ_phần_trăm + "%"}; kỳ B (${rb.from} đến ${rb.to}): ${B.tỷ_lệ_phần_trăm == null ? "chưa có dữ liệu" : B.tỷ_lệ_phần_trăm + "%"}${d == null ? "." : `; chênh ${d > 0 ? "+" : ""}${d} điểm phần trăm (${direction(d)}).`}`;
+    return envelope({ from: rb.from, to: rb.to }, ctx, { summary_text: text, kỳ_a: A, kỳ_b: B, chênh_lệch_điểm_phần_trăm_b_trừ_a: d, xu_hướng: direction(d), lưu_ý: "Mỗi kỳ có số buổi khác nhau nên so sánh theo tỷ lệ, không so số tuyệt đối." }, La.masses.length + Lb.masses.length + La.students.length, { class: cls ?? "tất cả", kind: kind ?? "cả hai" });
+  },
+};
+
+const getTrend: ToolDef = {
+  name: "get_attendance_trend",
+  description: "Xu hướng chuyên cần theo tuần hoặc theo tháng trong một khoảng ngày (mỗi mốc có tỷ lệ), kèm mốc cao nhất/thấp nhất và hướng chung (tăng/giảm/không đổi). Dùng cho 'xu hướng', 'diễn biến', 'so sánh nhiều tháng'.",
+  parameters: obj({ ...rangeProps, ...classProp, ...kindProp, granularity: { type: "STRING", description: "'week' hoặc 'month'. Bỏ trống: tự chọn (≤ 62 ngày dùng tuần, dài hơn dùng tháng)." } }),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a); const cls = parseClass(a);
+    const gran = a.granularity == null || a.granularity === "" ? (daysBetween(r.from, r.to) <= 62 ? "week" : "month") : a.granularity;
+    if (gran !== "week" && gran !== "month") throw new ArgError("'granularity' chỉ nhận 'week' hoặc 'month'.");
+    const L = await load(ctx, r.from, r.to, kind, cls);
+    const buckets = new Map<string, typeof L.closedDays>();
+    [...L.closedDays].reverse().forEach((day: { date: string }) => { const k = gran === "week" ? weekStart(day.date) : day.date.slice(0, 7); (buckets.get(k) ?? buckets.set(k, []).get(k)!).push(day); });
+    if (buckets.size > 60) throw new ArgError("Quá nhiều mốc; hãy chọn khoảng ngắn hơn hoặc granularity='month'.");
+    const pts = [...buckets.entries()].map(([k, days]) => { const g = L.core.summarizeGroup(L.students, days, L.went); return { mốc: k, số_buổi: g.daysClosed, em_buổi_phải_dự: g.required, em_buổi_đã_dự: g.attended, tỷ_lệ_phần_trăm: g.rate as number | null }; });
+    const withRate = pts.filter((p) => p.tỷ_lệ_phần_trăm != null);
+    const first = withRate[0], last = withRate[withRate.length - 1];
+    const d = withRate.length >= 2 ? pct(first.tỷ_lệ_phần_trăm, last.tỷ_lệ_phần_trăm) : null;
+    const hi = withRate.length ? withRate.reduce((m, p) => (p.tỷ_lệ_phần_trăm! > m.tỷ_lệ_phần_trăm! ? p : m)) : null;
+    const lo = withRate.length ? withRate.reduce((m, p) => (p.tỷ_lệ_phần_trăm! < m.tỷ_lệ_phần_trăm! ? p : m)) : null;
+    const text = `Từ ${r.from} đến ${r.to} theo ${gran === "week" ? "tuần" : "tháng"}: ${pts.length} mốc` + (d == null ? ", chưa đủ dữ liệu để nêu xu hướng." : `, từ ${first.tỷ_lệ_phần_trăm}% (${first.mốc}) đến ${last.tỷ_lệ_phần_trăm}% (${last.mốc}), ${direction(d)} ${d > 0 ? "+" : ""}${d} điểm phần trăm.`);
+    return envelope(r, ctx, { summary_text: text, theo: gran === "week" ? "tuần (bắt đầu từ thứ Hai)" : "tháng", các_mốc: pts, mốc_cao_nhất: hi, mốc_thấp_nhất: lo, chênh_lệch_điểm_phần_trăm_cuối_trừ_đầu: d, xu_hướng_chung: direction(d), lưu_ý: "Hướng chung chỉ so mốc đầu với mốc cuối, không phải kết luận nguyên nhân." }, L.masses.length + L.students.length, { class: cls ?? "tất cả", kind: kind ?? "cả hai" });
+  },
+};
+
+const getOverview: ToolDef = {
+  name: "get_attendance_overview",
+  description: "Bức tranh tổng quan trong MỘT lần gọi: chuyên cần chung, từng lớp (từ thấp đến cao) và các em vắng liên tiếp từ 3 buổi. Dùng cho câu hỏi rộng như 'phân tích tình hình chuyên cần và lớp nào cần chú ý'.",
+  parameters: obj({ ...rangeProps, ...kindProp }),
+  minRole: "viewer",
+  async run(a, ctx) {
+    const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a);
+    const L = await load(ctx, r.from, r.to, kind, null);
+    const total = periodOf(L, r);
+    const byClass = new Map<string, Student[]>();
+    L.students.forEach((s: Student) => { const k = s.class_name || "(chưa có lớp)"; (byClass.get(k) ?? byClass.set(k, []).get(k)!).push(s); });
+    const classes = [...byClass.entries()].map(([lop, list]) => { const g = L.core.summarizeGroup(list, L.closedDays, L.went); return { lớp: lop, số_em: g.students, em_buổi_phải_dự: g.required, em_buổi_đã_dự: g.attended, tỷ_lệ_phần_trăm: g.rate as number | null }; })
+      .sort((x, y) => (x.tỷ_lệ_phần_trăm ?? 101) - (y.tỷ_lệ_phần_trăm ?? 101) || x.lớp.localeCompare(y.lớp, "vi"));
+    const watch = L.students.filter((s: Student) => s.active).map((s: Student) => ({ s, streak: L.core.absentStreak(s, L.closedDays, L.went), t: L.core.summarizeDays(s, L.closedDays, L.went) }))
+      .filter((x: { streak: number }) => x.streak >= 3).sort((x: { streak: number }, y: { streak: number }) => y.streak - x.streak);
+    const shown = watch.slice(0, 10).map((x: { s: Student; streak: number; t: { rate: number | null } }) => ({ ...who(x.s, ctx), vắng_liên_tiếp_buổi: x.streak, tỷ_lệ_phần_trăm: x.t.rate }));
+    const lowest = classes.find((c) => c.tỷ_lệ_phần_trăm != null);
+    const text = `Từ ${r.from} đến ${r.to}: ${total.số_buổi_đã_diễn_ra} buổi đã diễn ra, chuyên cần chung ${total.tỷ_lệ_phần_trăm == null ? "chưa có dữ liệu" : total.tỷ_lệ_phần_trăm + "%"}` + (lowest ? `; lớp thấp nhất ${lowest.lớp} (${lowest.tỷ_lệ_phần_trăm}%)` : "") + `; ${watch.length} em vắng liên tiếp từ 3 buổi.`;
+    return envelope(r, ctx, { summary_text: text, chung: total, các_lớp_xếp_từ_thấp_đến_cao: classes, tổng_số_em_vắng_liên_tiếp_từ_3_buổi: watch.length, số_em_hiển_thị: shown.length, học_sinh_cần_chú_ý: shown }, L.masses.length + L.students.length, { kind: kind ?? "cả hai" });
+  },
+};
+
+export const TOOLS: ToolDef[] = [getAttendanceSummary, getClassAttendanceStats, listNeedingAttention, getStudentAttendance, searchStudents, getOverview, comparePeriods, getTrend];
 export const toGeminiDeclarations = (defs: ToolDef[]) => [{ functionDeclarations: defs.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }];
 
 // Chạy một công cụ: kiểm tra tên, quyền, tham số; mọi lỗi trả về dạng {error} để AI nói lại với người dùng (không làm sập cuộc trò chuyện).

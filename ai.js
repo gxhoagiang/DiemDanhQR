@@ -24,6 +24,9 @@
   let messages = []; // {role, content}
   let busy = false;
   let lastFailed = null; // câu hỏi cuối cùng bị lỗi, để "Thử lại"
+  let scope = null; // phạm vi đang nói tới (khoảng ngày, lớp, mã HS) do máy chủ trả về, gửi lại để hiểu câu hỏi nối tiếp; chỉ nằm trong bộ nhớ trang
+  let currentUser; // đổi tài khoản/đăng xuất thì xóa sạch hội thoại và phạm vi, không trộn giữa các tài khoản
+  const PAGES = { dashboard: "Tổng quan", stats: "Thống kê", students: "Học sinh" }; // chỉ chuyển trang, không thao tác dữ liệu
 
   const log = $("ai-log"), input = $("ai-input"), sendBtn = $("ai-send"), statusEl = $("ai-status"), suggest = $("ai-suggest"), count = $("ai-count");
 
@@ -77,9 +80,41 @@
     suggest.hidden = false;
   }
 
+  // Dưới mỗi câu trả lời: nguồn số liệu + ngày tính, nút mở trang liên quan, nút sao chép
+  function decorate(row, body) {
+    const bar = document.createElement("div");
+    bar.className = "ai-actions";
+    if (Array.isArray(body.tools) && body.tools.length && typeof body.as_of === "string") {
+      const src = document.createElement("small");
+      src.className = "muted";
+      const [y, m, d] = body.as_of.split("-");
+      src.textContent = `Số liệu thật từ hệ thống, tính đến ${d}/${m}/${y}`;
+      bar.append(src);
+    }
+    (Array.isArray(body.pages) ? body.pages : []).filter((p) => PAGES[p]).forEach((p) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "ghost small"; b.textContent = "Mở trang " + PAGES[p];
+      b.addEventListener("click", () => {
+        const tab = document.querySelector(`#sidebar [data-tab="${p}"]`);
+        if (!tab || tab.hidden) return setStatus("Bạn chưa có quyền mở trang này", "err");
+        tab.click();
+        if (!wide.matches) openPanel(false);
+      });
+      bar.append(b);
+    });
+    const copy = document.createElement("button");
+    copy.type = "button"; copy.className = "ghost small"; copy.textContent = "Sao chép";
+    copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(row.querySelector(".ai-body").innerText); copy.textContent = "Đã chép"; } catch { copy.textContent = "Không chép được"; }
+      setTimeout(() => (copy.textContent = "Sao chép"), 1500);
+    });
+    bar.append(copy);
+    row.append(bar);
+  }
+
   function newChat() {
     if (busy) return;
-    messages = []; lastFailed = null;
+    messages = []; lastFailed = null; scope = null;
     showWelcome();
     setStatus("Sẵn sàng", "ok");
     input.value = ""; autosize(); input.focus();
@@ -111,7 +146,7 @@
       const res = await fetch(endpoint(), {
         method: "POST", signal: ctl.signal,
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token, apikey: SUPABASE_KEY },
-        body: JSON.stringify({ messages: messages.slice(-KEEP).map((m) => (m.role === "assistant" && m.content.length > 1800 ? { role: m.role, content: m.content.slice(0, 1800) } : m)) }),
+        body: JSON.stringify({ messages: messages.slice(-KEEP).map((m) => (m.role === "assistant" && m.content.length > 1800 ? { role: m.role, content: m.content.slice(0, 1800) } : m)), ...(scope ? { scope } : {}) }),
       });
       let body = null;
       try { body = await res.json(); } catch { /* không phải JSON */ }
@@ -123,7 +158,8 @@
       } else {
         lastFailed = null;
         messages.push({ role: "assistant", content: body.reply });
-        bubble("bot", body.reply);
+        if (body.scope && typeof body.scope === "object") scope = body.scope;
+        decorate(bubble("bot", body.reply), body);
         setStatus("Sẵn sàng", "ok");
       }
     } catch (e) {
@@ -186,5 +222,14 @@
   suggest.addEventListener("click", (e) => { const b = e.target.closest("button[data-q]"); if (b) submit(b.dataset.q); });
   window.addEventListener("offline", () => setStatus("Mất kết nối", "err"));
   window.addEventListener("online", () => { if (!busy) setStatus("Sẵn sàng", "ok"); });
+  db.auth.onAuthStateChange((_ev, session) => {
+    const id = session && session.user ? session.user.id : null;
+    if (currentUser === undefined) { currentUser = id; return; }
+    if (id === currentUser) return;
+    currentUser = id;
+    messages = []; lastFailed = null; scope = null;
+    log.textContent = "";
+    if (!panel.hidden) showWelcome();
+  });
   autosize();
 })();

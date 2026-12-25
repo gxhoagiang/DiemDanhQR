@@ -794,3 +794,7 @@ body.ai-open .head-buttons #ai-fab { display: inline-flex; }
 .mi-acts { margin: 8px 0 0; font-size: 13px; color: var(--muted, #5b6577); }
 .mi-acts b { color: var(--text, #1a2233); font-weight: 600; }
 .mi-acts .cur { text-decoration: underline; text-underline-offset: 3px; }
+
+/* AI: thanh dưới câu trả lời */
+.ai-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.ai-actions small{flex-basis:100%}

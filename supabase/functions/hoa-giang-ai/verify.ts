@@ -27,3 +27,22 @@ export function findUnsupportedNumbers(reply: string, evidence: Set<string>): st
   }
   return bad;
 }
+
+// Phát hiện kết quả công cụ tự mâu thuẫn (lỗi dữ liệu/lỗi logic): đã dự > phải dự, tỷ lệ ngoài 0-100.
+export function findInconsistencies(results: unknown[]): string[] {
+  const out: string[] = [];
+  const walk = (x: unknown, path: string) => {
+    if (Array.isArray(x)) { x.forEach((y, i) => walk(y, `${path}[${i}]`)); return; }
+    if (!x || typeof x !== "object") return;
+    const o = x as Record<string, unknown>;
+    for (const [att, req] of [["em_buổi_đã_dự", "em_buổi_phải_dự"], ["buổi_đã_dự", "buổi_phải_dự"], ["đã_dự", "phải_dự"]]) {
+      if (typeof o[att] === "number" && typeof o[req] === "number" && (o[att] as number) > (o[req] as number)) out.push(`${path}: ${att} lớn hơn ${req}`);
+    }
+    for (const [k, val] of Object.entries(o)) {
+      if (/tỷ_lệ/.test(k) && typeof val === "number" && (val < 0 || val > 100)) out.push(`${path}.${k} ngoài khoảng 0-100`);
+      walk(val, `${path}.${k}`);
+    }
+  };
+  results.forEach((r, i) => walk(r, `kết_quả[${i}]`));
+  return out;
+}

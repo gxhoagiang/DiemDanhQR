@@ -114,7 +114,7 @@ let holidays = [];
 // Quy tắc chuyên cần nằm ở MỘT file dùng chung: supabase/functions/hoa-giang-ai/attendance-core.js
 // (trình duyệt nạp bằng thẻ <script>, máy chủ Hòa Giang AI import cùng file đó). Ở đây chỉ nối vào dữ liệu của trang.
 const CORE = AttendanceCore.create({ today: () => today(), holidays: () => holidays });
-const { holidayOn, countable, isEligible, isClosed, groupDays, dayResult, summarizeDays, actLabel } = CORE;
+const { holidayOn, countable, isEligible, isClosed, groupDays, dayResult, summarizeDays, actLabel } = CORE; // CORE.absentStreak, CORE.summarizeGroup dùng ở nơi cần
 const PARTIAL_COUNTS_AS_ATTENDED = AttendanceCore.PARTIAL_COUNTS_AS_ATTENDED;
 
 // Loại buổi: "Lễ" = Thánh lễ (cột TL), "Học" = Giáo lý (cột GL)
@@ -1283,12 +1283,7 @@ async function loadStreak(run_ = statsRun) {
   const list = students
     .filter((s) => s.active && (!name || s.class_name === name))
     .map((s) => {
-      let streak = 0;
-      for (const day of recent) {
-        const r = dayResult(s, day, went);
-        if (r.present) break;       // có mặt ít nhất 1 lượt trong ngày thì không phải vắng cả buổi
-        if (r.state) streak++;      // ngày trước khi em vào sinh hoạt thì bỏ qua
-      }
+      const streak = CORE.absentStreak(s, recent, went); // cùng hàm với Hòa Giang AI
       return { s, streak };
     })
     .filter((x) => x.streak >= n)
