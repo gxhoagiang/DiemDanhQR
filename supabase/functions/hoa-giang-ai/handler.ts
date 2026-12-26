@@ -4,7 +4,8 @@
 
 import { KNOWLEDGE, KNOWLEDGE_VERSION } from "./knowledge.ts";
 import { runBrain } from "./brain.ts";
-import { TOOLS, vnToday, type DataSource, type Level, type ToolDef } from "./tools.ts";
+import { GeminiAdapter, type ModelAdapter, type Turn } from "./adapter.ts";
+import { TOOLS, calculate, vnToday, type DataSource, type Level, type ToolDef } from "./tools.ts";
 
 export type Msg = { role: "user" | "assistant"; content: string };
 
@@ -17,7 +18,7 @@ export const LIMITS = {
   windowMs: 10 * 60 * 1000,
   timeoutMs: 25_000, // chế độ chỉ hướng dẫn
   dataTimeoutMs: 50_000, // chế độ có công cụ dữ liệu (nhiều vòng gọi)
-  maxOutputTokens: 1500, // mô hình có "suy nghĩ" có thể tính token suy nghĩ vào mức này; đặt rộng để không bị cắt
+  maxOutputTokens: 3000, // mô hình có "suy nghĩ" tính token suy nghĩ vào mức này; đặt rộng để câu trả lời không bị cắt (chỉ trả tiền cho phần thật sự dùng)
 };
 
 const PROMPT_HEAD = `Bạn là Hòa Giang AI, trợ lý hướng dẫn sử dụng website Điểm Danh QR của Giáo xứ Hòa Giang. Luôn trả lời bằng tiếng Việt, ngắn gọn, lịch sự. Với các bước thao tác, dùng danh sách đánh số; khi liệt kê, dùng gạch đầu dòng. Giữ mỗi câu trả lời dưới khoảng 200 từ; nếu chủ đề rộng thì tóm tắt ý chính và mời người dùng hỏi tiếp từng phần.
@@ -43,7 +44,7 @@ QUY TẮC:
 // Phần thay cho "GIỚI HẠN HIỆN TẠI" khi AI được nối với dữ liệu thật (chỉ đọc)
 const DATA_RULES = (level: Level, today: string) => `DỮ LIỆU THẬT (chỉ đọc):
 - Hôm nay là ${today} (giờ Việt Nam). Bạn có các công cụ đọc dữ liệu thật của website. Công cụ CHỈ ĐỌC; bạn không thể ghi, sửa, xóa hay thực hiện thao tác nào.
-- Mọi số liệu, tỷ lệ, danh sách học sinh BẮT BUỘC lấy từ kết quả công cụ. Không nhớ, không ước lượng, không tự cộng/trừ/tính: chỉ chép lại đúng số có trong kết quả. Nếu cần số khác, gọi công cụ khác.
+- Mọi số liệu, tỷ lệ, danh sách học sinh BẮT BUỘC lấy từ kết quả công cụ. Không nhớ, không ước lượng, không tự cộng/trừ/tính: chỉ chép lại đúng số có trong kết quả. Nếu cần số khác, gọi công cụ khác; nếu cần một phép tính (ví dụ chênh lệch giữa hai số đã có) thì dùng công cụ calculate.
 - Khi trả lời số liệu, nêu rõ phạm vi (từ ngày nào đến ngày nào, lớp nào), "as_of" (số liệu tính đến ngày), và quy tắc tính nếu liên quan (một ngày = một buổi, chỉ tính buổi đã kết thúc). Nếu người dùng không nêu thời gian, công cụ mặc định 30 ngày gần nhất: hãy nói rõ điều đó.
 - Phân biệt rõ DỮ KIỆN (từ dữ liệu) và NHẬN XÉT của bạn. Không suy đoán nguyên nhân vắng của từng em; có thể gợi ý Ban điều hành liên hệ gia đình.
 - Nếu công cụ báo lỗi hoặc không có dữ liệu, nói đúng như vậy; không bịa. Nếu câu hỏi cần dữ liệu mà không có công cụ phù hợp (ví dụ điểm giáo lý), nói rằng hiện chưa tra cứu được và chỉ người dùng mở trang tương ứng.
@@ -55,6 +56,18 @@ CÁCH LÀM VIỆC VỚI CÂU HỎI PHỨC TẠP (lập kế hoạch):
 - Thiếu thông tin QUAN TRỌNG (hỏi về một em nhưng chưa rõ em nào; so sánh nhưng không rõ kỳ nào) → hỏi lại đúng một câu ngắn, không đoán. Thiếu thời gian → dùng 30 ngày gần nhất và nói rõ. "Tháng này" = từ ngày 1 của tháng hiện tại đến hôm nay; "tháng trước" = cả tháng trước đó.
 - Chỉ nêu nhận định có căn cứ trong số liệu (ví dụ "thấp hơn kỳ trước 5 điểm phần trăm"); không suy diễn nguyên nhân. Nếu kết quả rỗng hoặc chưa có buổi nào đã diễn ra, nói rõ là chưa có dữ liệu để tính.
 - Trình bày bằng văn bản thuần: danh sách dùng gạch đầu dòng gọn, không dùng bảng markdown hay ký hiệu định dạng đậm/nghiêng.`;
+
+
+// Chế độ đa năng (bật theo vai trò qua AI_GENERAL_MIN_ROLE): kiến thức chung, giải toán, lập trình, tóm tắt
+export const GENERAL_RULES = `CHẾ ĐỘ ĐA NĂNG (được bật cho vai trò của người hỏi):
+- Ngoài việc hướng dẫn website và tra số liệu, bạn có thể trả lời kiến thức tổng quát, giải thích, hỗ trợ học tập, giải toán và hỗ trợ lập trình. Câu hỏi KHÔNG liên quan website/giáo xứ thì trả lời bằng kiến thức chung (không cần tài liệu hướng dẫn).
+- Luôn phân biệt rõ: (1) số liệu và quy định của hệ thống Hòa Giang: chỉ lấy từ công cụ/tài liệu; (2) kiến thức chung: nói rõ đây là kiến thức chung, không phải số liệu của hệ thống. Không trộn hai loại.
+- Toán: trình bày từng bước; phép tính số học nên dùng công cụ calculate để chắc chắn. Với kiến thức chung, không bịa nguồn, tên tác giả, số liệu thống kê hay đường dẫn; không chắc thì nói không chắc.
+- Lập trình: viết code rõ ràng, giải thích ngắn; luôn nói rõ code CHƯA được chạy thử (bạn không chạy được code). Không đưa khóa/mật khẩu thật vào ví dụ.
+- Không giúp việc có hại hoặc vi phạm pháp luật. Không yêu cầu hay nhận thông tin cá nhân của trẻ em; nếu người dùng dán thông tin như vậy, nhắc họ không nên gửi.
+- Trả lời gọn, đúng trọng tâm, dưới ~300 từ trừ khi người dùng yêu cầu chi tiết.`;
+
+const RANK: Record<string, number> = { viewer: 1, editor: 2, admin: 3 };
 
 export function buildPrompt(opts?: { level: Level; today: string }): string {
   if (!opts) return SYSTEM_PROMPT;
@@ -159,6 +172,9 @@ export type Deps = {
   log: (entry: Record<string, unknown>) => void;
   store: Map<string, number[]>;
   // Có mặt = bật công cụ dữ liệu. level 2 = chỉ mã HS; level 3 = có tên. Không có = chế độ chỉ hướng dẫn.
+  general?: { minRole: "viewer" | "editor" | "admin" | "off" }; // chế độ đa năng: vai trò tối thiểu được dùng; mặc định (không khai báo) = tắt
+  price?: { inPerM: number; outPerM: number }; // đơn giá USD/1 triệu token để ước tính chi phí trong log (tùy chọn)
+  adapter?: ModelAdapter; // mặc định dùng GeminiAdapter(callAI)
   data?: { level: Level; source: (authHeader: string) => DataSource; tools?: ToolDef[] };
 };
 
@@ -200,56 +216,31 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
 
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), d.data ? LIMITS.dataTimeoutMs : LIMITS.timeoutMs);
-  const toHistory = () => v.messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
-  const upstreamFail = (status: number) => {
-    // Gemini trả 400 cho khóa sai (API_KEY_INVALID), 403 cho khóa không có quyền, 404 cho tên mô hình sai
-    if (status === 400 || status === 401 || status === 403 || status === 404) { finish(502, "ai_config", { user: user!.id, upstream: status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
-    if (status === 429) { finish(503, "ai_quota", { user: user!.id }); return reply(503, { code: "ai_quota", message: "Trợ lý AI đang quá tải hoặc hết hạn mức. Thử lại sau." }); }
+  const history: Turn[] = v.messages.map((m) => (m.role === "assistant" ? { role: "assistant", text: m.content } : { role: "user", text: m.content }));
+  const generalOn = Boolean(d.general) && d.general!.minRole !== "off" && (RANK[user.role] ?? 0) >= RANK[d.general!.minRole];
+  const base = d.data ? buildPrompt({ level: d.data.level, today: vnToday(d.now()) }) : SYSTEM_PROMPT;
+  const system = `${generalOn ? base + "\n\n" + GENERAL_RULES : base}\n\nVai trò của người đang hỏi trên website: ${user.role}.${d.data ? scopeText(v.scope) : ""}`;
+  const NO_DS: DataSource = { students: async () => { throw new Error("no data"); }, masses: async () => { throw new Error("no data"); }, attendance: async () => { throw new Error("no data"); }, holidays: async () => { throw new Error("no data"); } };
+  const defs: ToolDef[] = d.data ? (d.data.tools ?? TOOLS) : generalOn ? [calculate] : [];
+  const upstreamFail = (kind: string | undefined, status: number) => {
+    if (kind === "config") { finish(502, "ai_config", { user: user!.id, upstream: status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
+    if (kind === "quota") { finish(503, "ai_quota", { user: user!.id }); return reply(503, { code: "ai_quota", message: "Trợ lý AI đang quá tải hoặc hết hạn mức. Thử lại sau." }); }
     finish(502, "ai_error", { user: user!.id, upstream: status }); return reply(502, { code: "ai_error", message: "Trợ lý AI đang gặp lỗi. Thử lại sau." });
   };
-  if (d.data) {
-    try {
-      const b = await runBrain({
-        system: `${buildPrompt({ level: d.data.level, today: vnToday(d.now()) })}\n\nVai trò của người đang hỏi trên website: ${user.role}.${scopeText(v.scope)}`,
-        history: toHistory(),
-        defs: d.data.tools ?? TOOLS,
-        ctx: { ds: d.data.source(auth), level: d.data.level, now: d.now(), role: user.role },
-        callAI: d.callAI, signal: ctl.signal, maxOutputTokens: LIMITS.maxOutputTokens,
-        userTexts: v.messages.filter((m) => m.role === "user").map((m) => m.content), knowledgeText: KNOWLEDGE,
-      });
-      if (!b.ok) {
-        if (b.code === "upstream") return upstreamFail(b.upstream);
-        finish(502, "ai_" + b.code, { user: user.id }); return reply(502, { code: "ai_error", message: "Trợ lý AI không trả lời được. Thử lại." });
-      }
-      finish(200, "ok", { user: user.id, role: user.role, tokens_in: b.tokensIn, tokens_out: b.tokensOut, tools: b.tools, verified: b.verified, fallback: b.fallback, level: d.data.level, writes: false });
-      return reply(200, { reply: b.text, tools: b.tools, scope: b.scope, as_of: b.asOf, pages: b.pages });
-    } catch (e) {
-      const aborted = (e as { name?: string })?.name === "AbortError";
-      finish(aborted ? 504 : 502, aborted ? "timeout" : "ai_network", { user: user.id });
-      return reply(aborted ? 504 : 502, { code: aborted ? "timeout" : "ai_error", message: aborted ? "Trợ lý AI phản hồi quá lâu. Thử lại." : "Không kết nối được trợ lý AI. Thử lại sau." });
-    } finally {
-      clearTimeout(timer);
-    }
-  }
   try {
-    const r = await d.callAI(
-      {
-        // Gemini: vai trò của AI là "model"; hướng dẫn hệ thống nằm riêng ở systemInstruction
-        systemInstruction: { parts: [{ text: `${SYSTEM_PROMPT}\n\nVai trò của người đang hỏi trên website: ${user.role}.` }] },
-        contents: v.messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-        generationConfig: { maxOutputTokens: LIMITS.maxOutputTokens },
-      },
-      ctl.signal,
-    );
-    // Gemini trả 400 cho khóa sai (API_KEY_INVALID), 403 cho khóa không có quyền, 404 cho tên mô hình sai
-    if (r.status === 400 || r.status === 401 || r.status === 403 || r.status === 404) { finish(502, "ai_config", { user: user.id, upstream: r.status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
-    if (r.status === 429) { finish(503, "ai_quota", { user: user.id }); return reply(503, { code: "ai_quota", message: "Trợ lý AI đang quá tải hoặc hết hạn mức. Thử lại sau." }); }
-    if (r.status < 200 || r.status >= 300) { finish(502, "ai_error", { user: user.id, upstream: r.status }); return reply(502, { code: "ai_error", message: "Trợ lý AI đang gặp lỗi. Thử lại sau." }); }
-    const answer = extractText(r.json);
-    const usage = (r.json as { usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } })?.usageMetadata ?? {};
-    if (!answer) { finish(502, "ai_empty", { user: user.id }); return reply(502, { code: "ai_error", message: "Trợ lý AI không trả lời được. Thử lại." }); }
-    finish(200, "ok", { user: user.id, role: user.role, tokens_in: usage.promptTokenCount ?? null, tokens_out: usage.candidatesTokenCount ?? null, tools: [], writes: false });
-    return reply(200, { reply: answer });
+    const b = await runBrain({
+      system, history, defs, adapter: d.adapter ?? new GeminiAdapter(d.callAI), signal: ctl.signal, maxOutputTokens: LIMITS.maxOutputTokens,
+      ctx: { ds: d.data ? d.data.source(auth) : NO_DS, level: d.data?.level ?? 2, now: d.now(), role: user.role },
+      userTexts: v.messages.filter((m) => m.role === "user").map((m) => m.content), knowledgeText: KNOWLEDGE, general: generalOn,
+    });
+    if (!b.ok) {
+      if (b.code === "upstream") return upstreamFail(b.kind, b.upstream);
+      finish(502, "ai_" + b.code, { user: user.id }); return reply(502, { code: "ai_error", message: "Trợ lý AI không trả lời được. Thử lại." });
+    }
+    const cost = d.price ? Math.round(((b.tokensIn * d.price.inPerM + b.tokensOut * d.price.outPerM) / 1e6) * 1e6) / 1e6 : null;
+    // Nhật ký chỉ có số liệu vận hành (không có nội dung câu hỏi/trả lời)
+    finish(200, "ok", { user: user.id, role: user.role, tokens_in: b.tokensIn, tokens_out: b.tokensOut, cost_usd_est: cost, model_calls: b.modelCalls, steps: b.steps, tools: b.tools, verified: b.verified, fallback: b.fallback, level: d.data?.level ?? null, general: generalOn, writes: false });
+    return reply(200, { reply: b.text, tools: b.tools, scope: b.scope, as_of: b.asOf, pages: b.pages });
   } catch (e) {
     const aborted = (e as { name?: string })?.name === "AbortError";
     finish(aborted ? 504 : 502, aborted ? "timeout" : "ai_network", { user: user.id });

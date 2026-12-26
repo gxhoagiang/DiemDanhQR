@@ -3,7 +3,7 @@
 // Mọi câu trong đây được viết từ giao diện và quy tắc đang chạy của website. Khi website đổi, sửa file này rồi deploy lại.
 // Bản kiến thức: V30 (một ngày sinh hoạt = một buổi; thêm phần giới thiệu Hòa Giang AI).
 
-export const KNOWLEDGE_VERSION = "V30";
+export const KNOWLEDGE_VERSION = "V31";
 
 export const KNOWLEDGE = `
 # 1. Website là gì

@@ -29,6 +29,8 @@ export type ToolDef = {
   description: string;
   parameters: Record<string, unknown>;
   minRole: "viewer" | "editor" | "admin";
+  kind?: "read" | "calc" | "file" | "action"; // READ: đọc dữ liệu · CALC: tính toán thuần · FILE/ACTION: để dành, chưa có công cụ nào
+  timeoutMs?: number; // mặc định 15 giây
   run: (args: Record<string, unknown>, ctx: ToolCtx) => Promise<Record<string, unknown>>;
 };
 
@@ -108,12 +110,12 @@ function envelope(r: { from: string; to: string; defaulted?: boolean }, ctx: Too
 }
 
 const rangeProps = {
-  from: { type: "STRING", description: "Ngày bắt đầu, dạng YYYY-MM-DD. Bỏ trống = 29 ngày trước 'to'." },
-  to: { type: "STRING", description: "Ngày kết thúc, dạng YYYY-MM-DD. Bỏ trống = hôm nay." },
+  from: { type: "string", description: "Ngày bắt đầu, dạng YYYY-MM-DD. Bỏ trống = 29 ngày trước 'to'." },
+  to: { type: "string", description: "Ngày kết thúc, dạng YYYY-MM-DD. Bỏ trống = hôm nay." },
 };
-const classProp = { class_name: { type: "STRING", description: "Tên lớp, ví dụ 'TS1'. Bỏ trống = tất cả các lớp." } };
-const kindProp = { kind: { type: "STRING", description: "'Lễ' = chỉ Thánh lễ, 'Học' = chỉ Giáo lý. Bỏ trống = cả hai." } };
-const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "OBJECT", properties, required });
+const classProp = { class_name: { type: "string", description: "Tên lớp, ví dụ 'TS1'. Bỏ trống = tất cả các lớp." } };
+const kindProp = { kind: { type: "string", description: "'Lễ' = chỉ Thánh lễ, 'Học' = chỉ Giáo lý. Bỏ trống = cả hai." } };
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
 
 // ----- các công cụ -----
 const getAttendanceSummary: ToolDef = {
@@ -121,6 +123,7 @@ const getAttendanceSummary: ToolDef = {
   description: "Tổng hợp chuyên cần của toàn bộ (hoặc một lớp) trong một khoảng ngày: số buổi đã diễn ra, số em-buổi phải dự, đã dự, vắng, tỷ lệ chuyên cần, và chi tiết từng ngày. Dùng cho câu hỏi như 'tháng này chuyên cần thế nào', 'buổi gần nhất bao nhiêu em có mặt'.",
   parameters: obj({ ...rangeProps, ...classProp, ...kindProp }),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a); const cls = parseClass(a);
     const L = await load(ctx, r.from, r.to, kind, cls);
@@ -148,6 +151,7 @@ const getClassAttendanceStats: ToolDef = {
   description: "So sánh chuyên cần giữa các lớp trong một khoảng ngày (mỗi lớp: số em, em-buổi phải dự, đã dự, vắng, tỷ lệ). Dùng cho 'lớp nào chuyên cần nhất/kém nhất'.",
   parameters: obj({ ...rangeProps, ...kindProp }),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a);
     const L = await load(ctx, r.from, r.to, kind, null);
@@ -165,8 +169,9 @@ const getClassAttendanceStats: ToolDef = {
 const listNeedingAttention: ToolDef = {
   name: "list_students_needing_attention",
   description: "Liệt kê học sinh cần quan tâm: vắng cả buổi liên tiếp từ N buổi trở lên (tính lùi từ buổi đã kết thúc gần nhất trong khoảng) và/hoặc có tỷ lệ chuyên cần thấp hơn ngưỡng. Dùng cho 'em nào vắng liên tục', 'ai cần liên hệ'.",
-  parameters: obj({ ...rangeProps, ...classProp, ...kindProp, min_absent_streak: { type: "INTEGER", description: "Số buổi vắng liên tiếp tối thiểu để liệt kê. Mặc định 3." }, max_rate_percent: { type: "INTEGER", description: "Chỉ liệt kê em có tỷ lệ chuyên cần ≤ giá trị này (0-100). Bỏ trống = không lọc theo tỷ lệ." }, limit: { type: "INTEGER", description: "Số em tối đa trả về (1-30). Mặc định 15." } }),
+  parameters: obj({ ...rangeProps, ...classProp, ...kindProp, min_absent_streak: { type: "integer", description: "Số buổi vắng liên tiếp tối thiểu để liệt kê. Mặc định 3." }, max_rate_percent: { type: "integer", description: "Chỉ liệt kê em có tỷ lệ chuyên cần ≤ giá trị này (0-100). Bỏ trống = không lọc theo tỷ lệ." }, limit: { type: "integer", description: "Số em tối đa trả về (1-30). Mặc định 15." } }),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a); const cls = parseClass(a); const limit = parseLimit(a, 15, 30);
     const minStreak = a.min_absent_streak == null ? 3 : Number(a.min_absent_streak);
@@ -202,13 +207,14 @@ function resolveStudent(list: Student[], a: Record<string, unknown>, ctx: ToolCt
   return { error: "Cần 'student_code' (mã HS) hoặc 'name'." };
 }
 
-const studentProps = { student_code: { type: "STRING", description: "Mã học sinh, ví dụ HS0001." }, name: { type: "STRING", description: "Tên học sinh (chỉ dùng được khi hệ thống bật chế độ có tên)." } };
+const studentProps = { student_code: { type: "string", description: "Mã học sinh, ví dụ HS0001." }, name: { type: "string", description: "Tên học sinh (chỉ dùng được khi hệ thống bật chế độ có tên)." } };
 
 const getStudentAttendance: ToolDef = {
   name: "get_student_attendance",
   description: "Chuyên cần của MỘT học sinh trong một khoảng ngày: số buổi phải dự, đã dự, vắng, tỷ lệ, và kết quả từng ngày (có mặt đủ / một phần / vắng / chưa kết thúc).",
   parameters: obj({ ...studentProps, ...rangeProps, ...kindProp }),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a);
     const all = await ctx.ds.students();
@@ -231,8 +237,9 @@ const getStudentAttendance: ToolDef = {
 const searchStudents: ToolDef = {
   name: "search_students",
   description: "Tìm học sinh theo mã, lớp (và theo tên nếu hệ thống bật chế độ có tên). Trả về mã, lớp, trạng thái sinh hoạt. Không trả thông tin liên lạc.",
-  parameters: obj({ query: { type: "STRING", description: "Mã HS hoặc (nếu được bật) một phần tên." }, ...classProp, limit: { type: "INTEGER", description: "Tối đa 1-20, mặc định 10." } }),
+  parameters: obj({ query: { type: "string", description: "Mã HS hoặc (nếu được bật) một phần tên." }, ...classProp, limit: { type: "integer", description: "Tối đa 1-20, mặc định 10." } }),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const cls = parseClass(a); const limit = parseLimit(a, 10, 20);
     const q = typeof a.query === "string" ? plain(a.query) : "";
@@ -265,8 +272,9 @@ const periodOf = (L: Awaited<ReturnType<typeof load>>, r: { from: string; to: st
 const comparePeriods: ToolDef = {
   name: "compare_periods",
   description: "So sánh chuyên cần giữa HAI khoảng thời gian (ví dụ tháng này với tháng trước) cho toàn bộ hoặc một lớp. Trả về số liệu từng kỳ và mức chênh (điểm phần trăm) do hệ thống tính sẵn. Dùng cho 'so với tháng trước', 'tăng hay giảm'.",
-  parameters: obj({ from_a: { type: "STRING", description: "Kỳ A (thường là kỳ cũ): ngày bắt đầu YYYY-MM-DD." }, to_a: { type: "STRING", description: "Kỳ A: ngày kết thúc." }, from_b: { type: "STRING", description: "Kỳ B (thường là kỳ mới): ngày bắt đầu." }, to_b: { type: "STRING", description: "Kỳ B: ngày kết thúc." }, ...classProp, ...kindProp }, ["from_a", "to_a", "from_b", "to_b"]),
+  parameters: obj({ from_a: { type: "string", description: "Kỳ A (thường là kỳ cũ): ngày bắt đầu YYYY-MM-DD." }, to_a: { type: "string", description: "Kỳ A: ngày kết thúc." }, from_b: { type: "string", description: "Kỳ B (thường là kỳ mới): ngày bắt đầu." }, to_b: { type: "string", description: "Kỳ B: ngày kết thúc." }, ...classProp, ...kindProp }, ["from_a", "to_a", "from_b", "to_b"]),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const ra = reqRange(a, "from_a", "to_a"), rb = reqRange(a, "from_b", "to_b");
     const kind = parseKind(a), cls = parseClass(a);
@@ -281,8 +289,9 @@ const comparePeriods: ToolDef = {
 const getTrend: ToolDef = {
   name: "get_attendance_trend",
   description: "Xu hướng chuyên cần theo tuần hoặc theo tháng trong một khoảng ngày (mỗi mốc có tỷ lệ), kèm mốc cao nhất/thấp nhất và hướng chung (tăng/giảm/không đổi). Dùng cho 'xu hướng', 'diễn biến', 'so sánh nhiều tháng'.",
-  parameters: obj({ ...rangeProps, ...classProp, ...kindProp, granularity: { type: "STRING", description: "'week' hoặc 'month'. Bỏ trống: tự chọn (≤ 62 ngày dùng tuần, dài hơn dùng tháng)." } }),
+  parameters: obj({ ...rangeProps, ...classProp, ...kindProp, granularity: { type: "string", description: "'week' hoặc 'month'. Bỏ trống: tự chọn (≤ 62 ngày dùng tuần, dài hơn dùng tháng)." } }),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a); const cls = parseClass(a);
     const gran = a.granularity == null || a.granularity === "" ? (daysBetween(r.from, r.to) <= 62 ? "week" : "month") : a.granularity;
@@ -307,6 +316,7 @@ const getOverview: ToolDef = {
   description: "Bức tranh tổng quan trong MỘT lần gọi: chuyên cần chung, từng lớp (từ thấp đến cao) và các em vắng liên tiếp từ 3 buổi. Dùng cho câu hỏi rộng như 'phân tích tình hình chuyên cần và lớp nào cần chú ý'.",
   parameters: obj({ ...rangeProps, ...kindProp }),
   minRole: "viewer",
+  kind: "read",
   async run(a, ctx) {
     const r = parseRange(a, vnToday(ctx.now)); const kind = parseKind(a);
     const L = await load(ctx, r.from, r.to, kind, null);
@@ -324,19 +334,85 @@ const getOverview: ToolDef = {
   },
 };
 
-export const TOOLS: ToolDef[] = [getAttendanceSummary, getClassAttendanceStats, listNeedingAttention, getStudentAttendance, searchStudents, getOverview, comparePeriods, getTrend];
-export const toGeminiDeclarations = (defs: ToolDef[]) => [{ functionDeclarations: defs.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }];
 
-// Chạy một công cụ: kiểm tra tên, quyền, tham số; mọi lỗi trả về dạng {error} để AI nói lại với người dùng (không làm sập cuộc trò chuyện).
-export async function runTool(defs: ToolDef[], name: string, args: unknown, ctx: ToolCtx): Promise<{ result: Record<string, unknown>; ok: boolean }> {
+// ----- công cụ tính toán thuần (không eval, không truy cập dữ liệu) -----
+// Bộ phân tích biểu thức tự viết: số, + - * / ^, ngoặc, hàm sqrt abs round floor ceil min max, hằng pi e.
+function evalExpr(src: string): number {
+  const s = src.replace(/\s+/g, "").replace(/×/g, "*").replace(/÷/g, "/");
+  if (!s || s.length > 200) throw new ArgError("Biểu thức rỗng hoặc dài quá 200 ký tự.");
+  if (!/^[0-9+\-*/^().,a-z]+$/.test(s)) throw new ArgError("Biểu thức chỉ được gồm số, + - * / ^, ngoặc, và các hàm sqrt, abs, round, floor, ceil, min, max.");
+  let i = 0, depth = 0;
+  const fn: Record<string, (...a: number[]) => number> = { sqrt: Math.sqrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil, min: Math.min, max: Math.max };
+  const peek = () => s[i];
+  function num(): number {
+    const m = /^\d+(\.\d+)?/.exec(s.slice(i));
+    if (m) { i += m[0].length; return Number(m[0]); }
+    const id = /^[a-z]+/.exec(s.slice(i));
+    if (!id) throw new ArgError("Biểu thức không hợp lệ.");
+    i += id[0].length;
+    if (id[0] === "pi") return Math.PI;
+    if (id[0] === "e") return Math.E;
+    if (!(id[0] in fn)) throw new ArgError(`Không hỗ trợ '${id[0]}'.`);
+    if (peek() !== "(") throw new ArgError(`Hàm ${id[0]} cần ngoặc.`);
+    i++; if (++depth > 20) throw new ArgError("Lồng ngoặc quá sâu.");
+    const args: number[] = [add()];
+    while (peek() === ",") { i++; args.push(add()); }
+    if (peek() !== ")") throw new ArgError("Thiếu dấu đóng ngoặc."); i++; depth--;
+    return fn[id[0]](...args);
+  }
+  function atom(): number {
+    if (peek() === "(") { i++; if (++depth > 20) throw new ArgError("Lồng ngoặc quá sâu."); const v = add(); if (peek() !== ")") throw new ArgError("Thiếu dấu đóng ngoặc."); i++; depth--; return v; }
+    if (peek() === "-") { i++; return -pow(); }
+    if (peek() === "+") { i++; return pow(); }
+    return num();
+  }
+  function pow(): number { const b = atom(); if (peek() === "^") { i++; const e = pow(); if (Math.abs(e) > 1000) throw new ArgError("Số mũ quá lớn."); return Math.pow(b, e); } return b; }
+  function mul(): number { let v = pow(); while (peek() === "*" || peek() === "/") { const op = s[i++]; const r = pow(); if (op === "/") { if (r === 0) throw new ArgError("Chia cho 0."); v /= r; } else v *= r; } return v; }
+  function add(): number { let v = mul(); while (peek() === "+" || peek() === "-") { const op = s[i++]; const r = mul(); v = op === "+" ? v + r : v - r; } return v; }
+  const v = add();
+  if (i !== s.length) throw new ArgError("Biểu thức không hợp lệ gần vị trí " + (i + 1) + ".");
+  if (!Number.isFinite(v)) throw new ArgError("Kết quả không hữu hạn.");
+  return v;
+}
+export const calculate: ToolDef = {
+  name: "calculate",
+  description: "Tính một biểu thức số học chính xác (cộng trừ nhân chia, lũy thừa ^, ngoặc, sqrt, abs, round, floor, ceil, min, max, pi, e). Dùng khi cần phép tính mà các công cụ dữ liệu không trả sẵn (ví dụ chênh lệch giữa hai số đã có) và cho bài toán số học. Dấu thập phân là dấu chấm.",
+  parameters: obj({ expression: { type: "string", description: "Biểu thức, ví dụ (45-40)/45*100 hoặc sqrt(16)+2^3." } }, ["expression"]),
+  minRole: "viewer",
+  kind: "calc",
+  timeoutMs: 2000,
+  async run(a) {
+    if (typeof a.expression !== "string") throw new ArgError("'expression' phải là chuỗi.");
+    const v = evalExpr(a.expression);
+    const r = Number(v.toPrecision(12));
+    return { expression: a.expression, result: r, summary_text: `${a.expression.trim()} = ${r}` };
+  },
+};
+
+export const TOOLS: ToolDef[] = [getAttendanceSummary, getClassAttendanceStats, listNeedingAttention, getStudentAttendance, searchStudents, getOverview, comparePeriods, getTrend, calculate];
+
+// Chạy một công cụ: kiểm tra tên, quyền, tham số, thời gian; mọi lỗi trả về dạng {error} để AI nói lại với người dùng (không làm sập cuộc trò chuyện).
+export const TOOL_TIMEOUT_MS = 15_000;
+export async function runTool(defs: ToolDef[], name: string, args: unknown, ctx: ToolCtx): Promise<{ result: Record<string, unknown>; ok: boolean; ms: number }> {
+  const t0 = Date.now();
+  const end = (ok: boolean, result: Record<string, unknown>) => ({ ok, result, ms: Date.now() - t0 });
   const t = allowedTools(defs, ctx.role).find((x) => x.name === name);
-  if (!t) return { ok: false, result: { error: "Công cụ không tồn tại hoặc vai trò hiện tại không được dùng." } };
+  if (!t) return end(false, { error: "Công cụ không tồn tại hoặc vai trò hiện tại không được dùng." });
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return { ok: true, result: await t.run(a, ctx) };
+    const result = await Promise.race([
+      t.run(a, ctx),
+      new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new TimeoutErr()), t.timeoutMs ?? TOOL_TIMEOUT_MS); }),
+    ]);
+    return end(true, result);
   } catch (e) {
-    if (e instanceof ArgError) return { ok: false, result: { error: e.message } };
-    if (e instanceof TooMuch) return { ok: false, result: { error: "Phạm vi dữ liệu quá lớn. Hãy hỏi khoảng thời gian ngắn hơn hoặc theo từng lớp." } };
-    return { ok: false, result: { error: "Không đọc được dữ liệu lúc này. Thử lại sau." } };
+    if (e instanceof ArgError) return end(false, { error: e.message });
+    if (e instanceof TooMuch) return end(false, { error: "Phạm vi dữ liệu quá lớn. Hãy hỏi khoảng thời gian ngắn hơn hoặc theo từng lớp." });
+    if (e instanceof TimeoutErr) return end(false, { error: "Công cụ phản hồi quá lâu. Thử lại với phạm vi nhỏ hơn." });
+    return end(false, { error: "Không đọc được dữ liệu lúc này. Thử lại sau." });
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
+class TimeoutErr extends Error {}

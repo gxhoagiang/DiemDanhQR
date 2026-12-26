@@ -2,6 +2,8 @@
 // Secrets cần đặt bằng `supabase secrets set` (KHÔNG ghi vào file, KHÔNG đưa lên GitHub):
 //   GEMINI_API_KEY   khóa API Google Gemini (tạo ở Google AI Studio)
 //   GEMINI_MODEL     mã mô hình (copy từ trang danh sách mô hình của Google, không có giá trị mặc định)
+//   AI_GENERAL_MIN_ROLE (tùy chọn) off (mặc định) | viewer | editor | admin: vai trò tối thiểu được dùng chế độ đa năng
+//   AI_PRICE_IN_PER_M / AI_PRICE_OUT_PER_M (tùy chọn) đơn giá USD/1M token để ghi log chi phí ước tính
 //   AI_DATA_LEVEL    (tùy chọn) 0 = chỉ hướng dẫn, không đọc dữ liệu | 2 = đọc dữ liệu, CHỈ gửi mã HS (mặc định)
 //                    | 3 = đọc dữ liệu và gửi cả TÊN học sinh cho Gemini (chỉ bật khi Cha/Ban điều hành đã đồng ý, nên dùng gói trả phí)
 // Tùy chọn: ALLOWED_ORIGINS (phân cách bằng dấu phẩy; mặc định https://gxhoagiang.github.io)
@@ -15,6 +17,12 @@ const model = Deno.env.get("GEMINI_MODEL") ?? "";
 const aiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
 const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://gxhoagiang.github.io").split(",").map((s) => s.trim()).filter(Boolean);
 
+// Chế độ đa năng (kiến thức chung/toán/lập trình): mặc định TẮT. Bật bằng secret AI_GENERAL_MIN_ROLE = viewer | editor | admin ("off" = tắt)
+const rawGeneral = (Deno.env.get("AI_GENERAL_MIN_ROLE") ?? "off").toLowerCase();
+const generalMin = (["viewer", "editor", "admin"].includes(rawGeneral) ? rawGeneral : "off") as "viewer" | "editor" | "admin" | "off";
+// Đơn giá (USD / 1 triệu token) để log ước tính chi phí; tùy chọn
+const pIn = Number(Deno.env.get("AI_PRICE_IN_PER_M")), pOut = Number(Deno.env.get("AI_PRICE_OUT_PER_M"));
+const price = pIn > 0 && pOut > 0 ? { inPerM: pIn, outPerM: pOut } : undefined;
 const rawLevel = Deno.env.get("AI_DATA_LEVEL") ?? "2";
 const dataLevel: Level | 0 = rawLevel === "0" ? 0 : rawLevel === "3" ? 3 : 2; // giá trị lạ → mức an toàn 2
 
@@ -61,6 +69,8 @@ Deno.serve((req) =>
     model,
     store,
     now: () => Date.now(),
+    general: { minRole: generalMin },
+    price,
     data: dataLevel === 0 ? undefined : { level: dataLevel, source: makeSource },
     newRef: () => crypto.randomUUID().slice(0, 8),
     log: (entry) => console.log(JSON.stringify(entry)), // không bao giờ ghi nội dung câu hỏi/trả lời

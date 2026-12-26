@@ -19,7 +19,7 @@
   place();
   (wide.addEventListener ? wide.addEventListener("change", place) : wide.addListener(place));
 
-  const MAX_CHARS = 1000, KEEP = 12, CLIENT_TIMEOUT_MS = 35000;
+  const MAX_CHARS = 1000, KEEP = 12, CLIENT_TIMEOUT_MS = 58000;
   const endpoint = () => String(SUPABASE_URL).replace(/\/$/, "") + "/functions/v1/hoa-giang-ai";
   let messages = []; // {role, content}
   let busy = false;

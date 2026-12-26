@@ -1,17 +1,17 @@
-// "Bộ não": vòng lặp Gemini gọi công cụ (function calling) → công cụ chạy bằng code → Gemini viết câu trả lời → kiểm chứng số liệu.
-import { allowedTools, runTool, toGeminiDeclarations, type ToolCtx, type ToolDef } from "./tools.ts";
+// "Bộ não" (Orchestrator): vòng lặp mô hình ↔ công cụ → công cụ chạy bằng code → mô hình viết câu trả lời → kiểm chứng.
+// Không chứa chi tiết riêng của nhà cung cấp AI: mọi thứ đó nằm ở adapter.ts.
+import { allowedTools, runTool, type ToolCtx, type ToolDef } from "./tools.ts";
 import { evidenceSet, findInconsistencies, findUnsupportedNumbers } from "./verify.ts";
+import type { ModelAdapter, ToolSpec, Turn } from "./adapter.ts";
 
-export const BRAIN = { maxRounds: 4, maxCallsPerRound: 4, maxResultChars: 14000 };
-
-type AI = (payload: Record<string, unknown>, signal: AbortSignal) => Promise<{ status: number; json: unknown }>;
-type Part = Record<string, unknown>;
-type Content = { role: string; parts: Part[] };
+// Giới hạn cứng để không có vòng lặp vô hạn và để chặn chi phí: tối đa maxRounds+1 lần gọi mô hình (+1 lần thử lại), maxToolCalls lần chạy công cụ.
+export const BRAIN = { maxRounds: 4, maxCallsPerRound: 4, maxToolCalls: 8, maxResultChars: 14000 };
 
 export type Scope = { from?: string; to?: string; class?: string; kind?: string; student?: string };
 export type BrainResult =
-  | { ok: true; text: string; tools: string[]; verified: boolean; fallback: boolean; tokensIn: number; tokensOut: number; scope: Scope | null; asOf: string | null; pages: string[] }
-  | { ok: false; upstream: number; code: "upstream" | "empty" | "too_many_rounds" };
+  | { ok: true; text: string; tools: string[]; verified: boolean; fallback: boolean; tokensIn: number; tokensOut: number; scope: Scope | null; asOf: string | null; pages: string[]; steps: Step[]; modelCalls: number }
+  | { ok: false; upstream: number; code: "upstream" | "empty" | "too_many_rounds"; kind?: "config" | "quota" | "upstream" };
+export type Step = { tool: string; ok: boolean; ms: number }; // nhật ký thật của nhiệm vụ: không chứa nội dung, chỉ tên công cụ/kết quả/thời gian
 
 const PAGE_OF: Record<string, string> = { get_attendance_overview: "dashboard", get_attendance_summary: "stats", get_class_attendance_stats: "stats", get_attendance_trend: "stats", compare_periods: "stats", list_students_needing_attention: "stats", get_student_attendance: "students", search_students: "students" };
 const TRUNC_WORDS = /rút gọn|hiển thị|cắt bớt|một phần|đầu tiên|giới hạn|top/i;
@@ -39,71 +39,62 @@ const isTruncated = (results: unknown[]) => results.some((x) => {
   return r.chi_tiết_bị_cắt_bớt === true || (typeof shown === "number" && typeof tot === "number" && tot > shown);
 });
 
-const textOf = (c: Content | undefined) => (c?.parts ?? []).filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text as string).join("").trim();
-const callsOf = (c: Content | undefined) => (c?.parts ?? []).filter((p) => p.functionCall).map((p) => p.functionCall as { name: string; args?: unknown });
+// Câu trả lời có nhắc tới nghiệp vụ giáo xứ hay không (dùng ở chế độ đa năng để biết khi nào phải chặt chẽ về số liệu)
+const DOMAIN = /chuyên cần|điểm danh|buổi|học sinh|\blớp\b|vắng|HS\d{3,}|thiếu nhi|sinh hoạt|giáo lý/i;
 
 export async function runBrain(o: {
-  system: string; history: Content[]; defs: ToolDef[]; ctx: ToolCtx; callAI: AI; signal: AbortSignal; maxOutputTokens: number; userTexts: string[]; knowledgeText?: string;
+  system: string; history: Turn[]; defs: ToolDef[]; ctx: ToolCtx; adapter: ModelAdapter; signal: AbortSignal; maxOutputTokens: number; userTexts: string[]; knowledgeText?: string;
+  general?: boolean; // chế độ đa năng: câu trả lời kiến thức chung/toán/lập trình có số mà không cần công cụ
 }): Promise<BrainResult> {
   const defs = allowedTools(o.defs, o.ctx.role);
-  const contents: Content[] = [...o.history];
+  const specs: ToolSpec[] = defs.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
+  const turns: Turn[] = [...o.history];
   const used: string[] = [];
+  const steps: Step[] = [];
   const results: unknown[] = [];
-  let tin = 0, tout = 0, retried = false;
+  let tin = 0, tout = 0, retried = false, modelCalls = 0, toolRuns = 0;
 
   const done = (text: string, verified: boolean, fallback: boolean): BrainResult => {
     const { scope, asOf } = scopeFrom(results);
     const pages = [...new Set(used.map((n) => PAGE_OF[n]).filter(Boolean))].slice(0, 2);
-    return { ok: true, text, tools: used, verified, fallback, tokensIn: tin, tokensOut: tout, scope, asOf, pages };
-  };
-
-  const call = async (withTools: boolean) => {
-    const payload: Record<string, unknown> = {
-      systemInstruction: { parts: [{ text: o.system }] },
-      contents,
-      generationConfig: { maxOutputTokens: o.maxOutputTokens },
-    };
-    if (withTools && defs.length) payload.tools = toGeminiDeclarations(defs);
-    const r = await o.callAI(payload, o.signal);
-    const u = (r.json as { usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } } | null)?.usageMetadata;
-    tin += u?.promptTokenCount ?? 0; tout += u?.candidatesTokenCount ?? 0;
-    return r;
+    return { ok: true, text, tools: used, verified, fallback, tokensIn: tin, tokensOut: tout, scope, asOf, pages, steps, modelCalls };
   };
 
   for (let round = 0; round <= BRAIN.maxRounds; round++) {
-    const r = await call(round < BRAIN.maxRounds); // vòng cuối: không cho gọi thêm công cụ, buộc trả lời
-    if (r.status < 200 || r.status >= 300) return { ok: false, upstream: r.status, code: "upstream" };
-    const content = (r.json as { candidates?: { content?: Content }[] })?.candidates?.[0]?.content;
-    const calls = callsOf(content);
+    modelCalls++;
+    const g = await o.adapter.generate({ system: o.system, turns, tools: round < BRAIN.maxRounds ? specs : undefined, maxOutputTokens: o.maxOutputTokens, signal: o.signal }); // vòng cuối: không cho gọi thêm công cụ, buộc trả lời
+    if (!g.ok) return { ok: false, upstream: g.status, code: "upstream", kind: g.kind };
+    tin += g.usage.in; tout += g.usage.out;
 
-    if (calls.length && round < BRAIN.maxRounds) {
-      // Gemini 3 yêu cầu gửi lại NGUYÊN VĂN phần trả lời của mô hình (kể cả thoughtSignature)
-      contents.push({ role: "model", parts: content!.parts });
-      const responses: Part[] = [];
-      for (const c of calls.slice(0, BRAIN.maxCallsPerRound)) {
-        const { result } = await runTool(o.defs, c.name, c.args, o.ctx);
-        used.push(c.name);
-        results.push(result);
-        let json = JSON.stringify(result);
-        if (json.length > BRAIN.maxResultChars) json = JSON.stringify({ error: "Kết quả quá dài. Hãy hỏi phạm vi nhỏ hơn.", summary_text: String((result as { summary_text?: unknown }).summary_text ?? "") });
-        responses.push({ functionResponse: { name: c.name, response: { result: JSON.parse(json) } } });
+    if (g.toolCalls.length && round < BRAIN.maxRounds) {
+      turns.push({ role: "assistant", text: g.text, toolCalls: g.toolCalls, providerState: g.providerState });
+      const rs: { name: string; result: unknown }[] = [];
+      for (const c of g.toolCalls.slice(0, BRAIN.maxCallsPerRound)) {
+        if (toolRuns >= BRAIN.maxToolCalls) { rs.push({ name: c.name, result: { error: "Đã đạt giới hạn số lần tra cứu cho một câu hỏi. Hãy trả lời bằng dữ liệu đã có." } }); steps.push({ tool: c.name, ok: false, ms: 0 }); continue; }
+        toolRuns++;
+        const t = await runTool(o.defs, c.name, c.args, o.ctx);
+        used.push(c.name); steps.push({ tool: c.name, ok: t.ok, ms: t.ms });
+        results.push(t.result);
+        let json = JSON.stringify(t.result);
+        if (json.length > BRAIN.maxResultChars) json = JSON.stringify({ error: "Kết quả quá dài. Hãy hỏi phạm vi nhỏ hơn.", summary_text: String((t.result as { summary_text?: unknown }).summary_text ?? "") });
+        rs.push({ name: c.name, result: JSON.parse(json) });
       }
-      contents.push({ role: "user", parts: responses });
+      turns.push({ role: "tool", results: rs });
       continue;
     }
 
-    const text = textOf(content);
-    if (!text) return { ok: false, upstream: 200, code: calls.length ? "too_many_rounds" : "empty" };
-    // Có dùng công cụ: số phải khớp kết quả công cụ (hoặc câu hỏi). Không dùng công cụ: được phép dùng số trong tài liệu hướng dẫn.
+    const text = g.text;
+    if (!text) return { ok: false, upstream: 200, code: g.toolCalls.length ? "too_many_rounds" : "empty" };
+    // Có dùng công cụ: số phải khớp kết quả công cụ (hoặc câu hỏi). Không dùng công cụ: được dùng số trong tài liệu hướng dẫn.
     const bad = findUnsupportedNumbers(text, evidenceSet(results, used.length ? o.userTexts : [...o.userTexts, o.knowledgeText ?? ""]));
 
     if (!used.length) {
-      // Không gọi công cụ mà vẫn nêu số liệu không có trong câu hỏi/tài liệu hướng dẫn → không được tin
-      if (!bad.length) return done(text, false, false);
+      // Không gọi công cụ mà vẫn nêu số liệu lạ → không được tin. Chế độ đa năng: chỉ áp dụng khi câu trả lời nói về nghiệp vụ giáo xứ (toán/lập trình thuần được phép có số).
+      const strict = !o.general || DOMAIN.test(text);
+      if (!bad.length || !strict) return done(text, false, false);
       if (!retried && round < BRAIN.maxRounds) {
         retried = true;
-        contents.push({ role: "model", parts: content!.parts });
-        contents.push({ role: "user", parts: [{ text: `Câu trả lời trên nêu số liệu (${bad.join(", ")}) mà bạn chưa lấy từ công cụ. Nếu cần số liệu thật, hãy gọi công cụ phù hợp; nếu không thì trả lời KHÔNG kèm số liệu.` }] });
+        turns.push({ role: "assistant", text }, { role: "user", text: `Câu trả lời trên nêu số liệu (${bad.join(", ")}) mà bạn chưa lấy từ công cụ. Nếu cần số liệu thật, hãy gọi công cụ phù hợp; nếu không thì trả lời KHÔNG kèm số liệu.` });
         continue;
       }
       return done(NO_DATA_TEXT, false, true);
@@ -119,8 +110,7 @@ export async function runBrain(o: {
     }
     if (!retried && round < BRAIN.maxRounds) {
       retried = true;
-      contents.push({ role: "model", parts: content!.parts });
-      contents.push({ role: "user", parts: [{ text: `Câu trả lời trên có số liệu không có trong kết quả công cụ: ${bad.join(", ")}. Hãy viết lại, chỉ dùng đúng các số có trong kết quả công cụ (không tự cộng/trừ/tính), hoặc gọi lại công cụ nếu cần.` }] });
+      turns.push({ role: "assistant", text }, { role: "user", text: `Câu trả lời trên có số liệu không có trong kết quả công cụ: ${bad.join(", ")}. Hãy viết lại, chỉ dùng đúng các số có trong kết quả công cụ (không tự cộng/trừ/tính; cần phép tính thì dùng công cụ calculate), hoặc gọi lại công cụ nếu cần.` });
       continue;
     }
     // Vẫn không khớp: không đưa số chưa kiểm chứng cho người dùng; hiển thị số liệu gốc do code tạo ra
