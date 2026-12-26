@@ -3,6 +3,7 @@
 // Không có công cụ nào ghi/sửa/xóa, không có SQL tự do. Quyền theo vai trò được kiểm ở đây (và RLS ở Supabase vẫn áp dụng
 // vì dữ liệu đọc bằng chính đăng nhập của người hỏi).
 
+import { runMath } from "./math_ops.ts";
 import "./attendance-core.js";
 
 // deno-lint-ignore no-explicit-any
@@ -386,6 +387,30 @@ export const calculate: ToolDef = {
     const v = evalExpr(a.expression);
     const r = Number(v.toPrecision(12));
     return { expression: a.expression, result: r, summary_text: `${a.expression.trim()} = ${r}` };
+  },
+};
+
+export const mathTool: ToolDef = {
+  name: "math",
+  description: "Máy giải toán THPT chính xác (thuật toán nội bộ, KHÔNG phải AI đoán): đạo hàm, nguyên hàm/tích phân, giới hạn, giải phương trình/bất phương trình/hệ phương trình bậc nhất, rút gọn, tính giá trị. Trả về đáp án, các bước, và kết quả kiểm chứng độc lập. BẮT BUỘC dùng công cụ này cho mọi phép tính giải tích/đại số thay vì tự tính. Biểu thức viết dạng văn bản: x^2, sqrt(x), sin(2x), e^x, ln(x), pi, (x+1)/(x-1).",
+  parameters: obj({
+    op: { type: "string", enum: ["derivative", "integral", "limit", "solve", "inequality", "system", "simplify", "evaluate"], description: "Phép toán." },
+    expression: { type: "string", description: "Biểu thức; với solve/inequality là cả phương trình/bất phương trình, ví dụ x^2-5x+6=0." },
+    variable: { type: "string", description: "Biến (mặc định x)." },
+    from: { type: "string", description: "Cận dưới của tích phân xác định." },
+    to: { type: "string", description: "Cận trên (tích phân) hoặc điểm tiến tới (giới hạn): số, pi/2, inf, -inf, 2+, 2-." },
+    order: { type: "integer", description: "Cấp đạo hàm 1-4." },
+    at: { type: "string", description: "Tính đạo hàm tại giá trị này (tùy chọn)." },
+    equations: { type: "array", items: { type: "string" }, description: "Danh sách phương trình cho op=system." },
+  }, ["op"]),
+  minRole: "viewer",
+  kind: "calc",
+  timeoutMs: 4000,
+  async run(a) {
+    if (typeof a.op !== "string") throw new ArgError("'op' phải là chuỗi.");
+    const r = runMath({ op: a.op, expression: typeof a.expression === "string" ? a.expression : undefined, variable: typeof a.variable === "string" ? a.variable : undefined, from: typeof a.from === "string" ? a.from : undefined, to: typeof a.to === "string" ? a.to : undefined, order: typeof a.order === "number" ? a.order : undefined, at: typeof a.at === "string" ? a.at : undefined, equations: Array.isArray(a.equations) ? a.equations.filter((x): x is string => typeof x === "string").slice(0, 4) : undefined });
+    if (!r.ok) return { op: r.op, supported: false, error: r.error, summary_text: `Máy giải toán không xử lý được: ${r.error}. KHÔNG tự đưa đáp án như đã kiểm chứng.` };
+    return { op: r.op, answer: r.answer, exact: r.exact, steps: r.steps.slice(0, 14), verification: r.verification, notes: r.notes, summary_text: `${r.answer} (kiểm tra độc lập: ${r.verification.passed === true ? "khớp" : r.verification.passed === false ? "KHÔNG khớp" : "chưa kiểm tra được"})` };
   },
 };
 

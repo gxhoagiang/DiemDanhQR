@@ -5,7 +5,9 @@
 import { KNOWLEDGE, KNOWLEDGE_VERSION } from "./knowledge.ts";
 import { runBrain } from "./brain.ts";
 import { GeminiAdapter, type ModelAdapter, type Turn } from "./adapter.ts";
-import { TOOLS, calculate, vnToday, type DataSource, type Level, type ToolDef } from "./tools.ts";
+import { routeMath, composeSolution } from "./math_route.ts";
+import { runMath } from "./math_ops.ts";
+import { TOOLS, calculate, mathTool, vnToday, type DataSource, type Level, type ToolDef } from "./tools.ts";
 
 export type Msg = { role: "user" | "assistant"; content: string };
 
@@ -62,7 +64,7 @@ CÁCH LÀM VIỆC VỚI CÂU HỎI PHỨC TẠP (lập kế hoạch):
 export const GENERAL_RULES = `CHẾ ĐỘ ĐA NĂNG (được bật cho vai trò của người hỏi):
 - Ngoài việc hướng dẫn website và tra số liệu, bạn có thể trả lời kiến thức tổng quát, giải thích, hỗ trợ học tập, giải toán và hỗ trợ lập trình. Câu hỏi KHÔNG liên quan website/giáo xứ thì trả lời bằng kiến thức chung (không cần tài liệu hướng dẫn).
 - Luôn phân biệt rõ: (1) số liệu và quy định của hệ thống Hòa Giang: chỉ lấy từ công cụ/tài liệu; (2) kiến thức chung: nói rõ đây là kiến thức chung, không phải số liệu của hệ thống. Không trộn hai loại.
-- Toán: trình bày từng bước; phép tính số học nên dùng công cụ calculate để chắc chắn. Với kiến thức chung, không bịa nguồn, tên tác giả, số liệu thống kê hay đường dẫn; không chắc thì nói không chắc.
+- Toán THPT (đạo hàm, nguyên hàm, tích phân, giới hạn, giải phương trình/bất phương trình/hệ, rút gọn): BẮT BUỘC gọi công cụ math rồi trình bày lại đáp án và các bước ĐÚNG như công cụ trả về, nêu rõ kết quả kiểm tra độc lập. Nếu math báo không xử lý được, nói thẳng là máy giải toán chưa hỗ trợ dạng này, chỉ gợi ý hướng làm và ghi rõ "chưa được kiểm chứng"; KHÔNG tự đưa đáp án như chắc chắn. Phép tính số học đơn giản dùng công cụ calculate. Với kiến thức chung, không bịa nguồn, tên tác giả, số liệu thống kê hay đường dẫn; không chắc thì nói không chắc.
 - Lập trình: viết code rõ ràng, giải thích ngắn; luôn nói rõ code CHƯA được chạy thử (bạn không chạy được code). Không đưa khóa/mật khẩu thật vào ví dụ.
 - Không giúp việc có hại hoặc vi phạm pháp luật. Không yêu cầu hay nhận thông tin cá nhân của trẻ em; nếu người dùng dán thông tin như vậy, nhắc họ không nên gửi.
 - Trả lời gọn, đúng trọng tâm, dưới ~300 từ trừ khi người dùng yêu cầu chi tiết.`;
@@ -221,7 +223,20 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   const base = d.data ? buildPrompt({ level: d.data.level, today: vnToday(d.now()) }) : SYSTEM_PROMPT;
   const system = `${generalOn ? base + "\n\n" + GENERAL_RULES : base}\n\nVai trò của người đang hỏi trên website: ${user.role}.${d.data ? scopeText(v.scope) : ""}`;
   const NO_DS: DataSource = { students: async () => { throw new Error("no data"); }, masses: async () => { throw new Error("no data"); }, attendance: async () => { throw new Error("no data"); }, holidays: async () => { throw new Error("no data"); } };
-  const defs: ToolDef[] = d.data ? (d.data.tools ?? TOOLS) : generalOn ? [calculate] : [];
+  const defs: ToolDef[] = [...(d.data ? (d.data.tools ?? TOOLS) : generalOn ? [calculate] : []), ...(generalOn ? [mathTool] : [])];
+  // Bộ định tuyến toán: câu hỏi toán rõ ràng → thuật toán nội bộ, không gọi Gemini (không tốn hạn mức, có kiểm chứng)
+  if (generalOn) {
+    const lastUser = [...v.messages].reverse().find((m) => m.role === "user");
+    const mr = lastUser ? routeMath(lastUser.content) : null;
+    if (mr) {
+      const res = runMath(mr);
+      if (res.ok) {
+        clearTimeout(timer);
+        finish(200, "ok", { user: user.id, role: user.role, math_direct: true, op: res.op, verified: res.verification.passed, exact: res.exact, model_calls: 0, tokens_in: 0, tokens_out: 0, general: true, writes: false });
+        return reply(200, { reply: composeSolution(res), tools: ["math"], scope: null, as_of: null, pages: [] });
+      }
+    }
+  }
   const upstreamFail = (kind: string | undefined, status: number) => {
     if (kind === "config") { finish(502, "ai_config", { user: user!.id, upstream: status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
     if (kind === "quota") { finish(503, "ai_quota", { user: user!.id }); return reply(503, { code: "ai_quota", message: "Trợ lý AI đang quá tải hoặc hết hạn mức. Thử lại sau." }); }
