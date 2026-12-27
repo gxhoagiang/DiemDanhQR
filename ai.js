@@ -19,7 +19,7 @@
   place();
   (wide.addEventListener ? wide.addEventListener("change", place) : wide.addListener(place));
 
-  const MAX_CHARS = 1000, KEEP = 12, CLIENT_TIMEOUT_MS = 58000;
+  const MAX_CHARS = 8000, KEEP = 400, FULL = 12, CLIENT_TIMEOUT_MS = 58000; // KEEP: số tin tối đa mang theo; FULL: số tin gần nhất gửi nguyên văn, tin cũ hơn gửi bản rút gọn (máy chủ gom thành ghi chú ngữ cảnh)
   const endpoint = () => String(SUPABASE_URL).replace(/\/$/, "") + "/functions/v1/hoa-giang-ai";
   let messages = []; // {role, content}
   let busy = false;
@@ -70,13 +70,30 @@
     });
   }
   function renderText(box, text, full) {
-    let ul = null; let code = null;
+    let ul = null; let code = null; let tbl = [];
+    const flushTable = () => {
+      if (!tbl.length) return;
+      const rows = tbl.filter((r) => !/^[\s|:\-]+$/.test(r)).map((r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+      tbl = [];
+      if (!rows.length) return;
+      const wrap = document.createElement("div"); wrap.className = "ai-table";
+      const table = document.createElement("table");
+      rows.forEach((cells, ri) => {
+        const tr = document.createElement("tr");
+        cells.forEach((c) => { const td = document.createElement(ri === 0 ? "th" : "td"); inline(td, c, full); tr.append(td); });
+        table.append(tr);
+      });
+      wrap.append(table); box.append(wrap);
+    };
     String(text).split("\n").forEach((line) => {
       if (/^\s*```/.test(line)) {
+        flushTable();
         if (code) { code = null; } else { ul = null; const pre = document.createElement("pre"); code = document.createElement("code"); pre.append(code); box.append(pre); }
         return;
       }
       if (code) { code.append(document.createTextNode((code.textContent ? "\n" : "") + line)); return; }
+      if (/^\s*\|.*\|\s*$/.test(line)) { ul = null; tbl.push(line); return; }
+      flushTable();
       const hd = /^\s*#{1,6}\s+(.*)$/.exec(line);
       if (hd) { ul = null; const p = document.createElement("p"); p.className = "ai-h"; const b = document.createElement("strong"); inline(b, hd[1].replace(/\*\*/g, ""), full); p.append(b); box.append(p); return; }
       const m = /^\s*[-*•]\s+(.*)$/.exec(line);
@@ -89,6 +106,7 @@
         const p = document.createElement("p"); inline(p, line, full); box.append(p);
       }
     });
+    flushTable();
   }
 
   function bubble(kind, text, full) {
@@ -109,7 +127,7 @@
     const w = document.createElement("div");
     w.className = "ai-welcome";
     const h = document.createElement("b"); h.textContent = "Xin chào, mình là Hòa Giang AI";
-    const p = document.createElement("p"); p.textContent = "Mình hướng dẫn cách dùng website, tra số liệu điểm danh (chỉ đọc, không sửa dữ liệu) và giải đáp về đạo Công giáo, kể cả thánh Phêrô Đoàn Công Quý. Số liệu hệ thống luôn kèm phạm vi và quy tắc tính; phần giải đáp đạo do AI soạn nên có thể sai, bạn hãy đối chiếu hoặc hỏi cha xứ. Điểm giáo lý mình chưa tra được.";
+    const p = document.createElement("p"); p.textContent = "Hỏi mình cách dùng website, số liệu điểm danh hoặc giải đáp về đạo Công giáo. AI có thể sai: hãy đối chiếu hoặc hỏi cha xứ.";
     w.append(h, p);
     log.append(w);
     suggest.hidden = false;
@@ -161,8 +179,10 @@
   }
 
   function autosize() {
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40; // ô nhập cao lên thì giữ nguyên chỗ đang đọc ở cuối hội thoại
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 120) + "px";
+    if (atBottom) log.scrollTop = log.scrollHeight;
     count.hidden = input.value.length < MAX_CHARS - 150;
     count.textContent = input.value.length + "/" + MAX_CHARS;
     sendBtn.disabled = busy || !input.value.trim();
@@ -171,6 +191,12 @@
   function errorMessage(status, body) {
     if (body && typeof body.message === "string") return body.message + (body.ref ? ` (mã ${body.ref})` : "");
     return "Có lỗi khi gọi trợ lý AI. Thử lại sau.";
+  }
+
+  // Toàn bộ cuộc trò chuyện vẫn nằm ở trình duyệt; mỗi lần hỏi gửi kèm: tin cũ rút gọn (để máy chủ giữ ngữ cảnh) + FULL tin gần nhất nguyên văn
+  function history() {
+    const list = messages.slice(-KEEP); const cut = Math.max(0, list.length - FULL);
+    return list.map((m, i) => (i < cut ? { role: m.role, content: m.content.slice(0, 300) } : m.role === "assistant" && m.content.length > 3800 ? { role: m.role, content: m.content.slice(0, 3800) } : m));
   }
 
   async function ask() {
@@ -186,7 +212,7 @@
       const res = await fetch(endpoint(), {
         method: "POST", signal: ctl.signal,
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token, apikey: SUPABASE_KEY },
-        body: JSON.stringify({ messages: messages.slice(-KEEP).map((m) => (m.role === "assistant" && m.content.length > 1800 ? { role: m.role, content: m.content.slice(0, 1800) } : m)), ...(scope ? { scope } : {}) }),
+        body: JSON.stringify({ messages: history(), ...(scope ? { scope } : {}) }),
       });
       let body = null;
       try { body = await res.json(); } catch { /* không phải JSON */ }

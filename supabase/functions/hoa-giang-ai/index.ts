@@ -2,6 +2,7 @@
 // Secrets cần đặt bằng `supabase secrets set` (KHÔNG ghi vào file, KHÔNG đưa lên GitHub):
 //   GEMINI_API_KEY   khóa API Google Gemini (tạo ở Google AI Studio)
 //   GEMINI_MODEL     mã mô hình (copy từ trang danh sách mô hình của Google, không có giá trị mặc định)
+//   AI_RATE_PER_10MIN (tùy chọn) số câu hỏi tối đa mỗi người trong 10 phút (5..1000, mặc định 60)
 //   AI_GENERAL_MIN_ROLE (tùy chọn) viewer (mặc định) | editor | admin | off: vai trò tối thiểu được dùng chế độ đa năng (kiến thức chung, toán)
 //   AI_PRICE_IN_PER_M / AI_PRICE_OUT_PER_M (tùy chọn) đơn giá USD/1M token để ghi log chi phí ước tính
 //   AI_DATA_LEVEL    (tùy chọn) 0 = chỉ hướng dẫn, không đọc dữ liệu | 2 = đọc dữ liệu, CHỈ gửi mã HS (mặc định)
@@ -22,6 +23,8 @@ const rawGeneral = (Deno.env.get("AI_GENERAL_MIN_ROLE") ?? "viewer").toLowerCase
 const generalMin = (["viewer", "editor", "admin"].includes(rawGeneral) ? rawGeneral : "off") as "viewer" | "editor" | "admin" | "off";
 // Đơn giá (USD / 1 triệu token) để log ước tính chi phí; tùy chọn
 const pIn = Number(Deno.env.get("AI_PRICE_IN_PER_M")), pOut = Number(Deno.env.get("AI_PRICE_OUT_PER_M"));
+const rateEnv = Number(Deno.env.get("AI_RATE_PER_10MIN") ?? "");
+const rateLimit = Number.isFinite(rateEnv) && rateEnv >= 5 && rateEnv <= 1000 ? Math.floor(rateEnv) : undefined; // tùy chọn; mặc định theo LIMITS.perWindow
 const price = pIn > 0 && pOut > 0 ? { inPerM: pIn, outPerM: pOut } : undefined;
 const rawLevel = Deno.env.get("AI_DATA_LEVEL") ?? "2";
 const dataLevel: Level | 0 = rawLevel === "0" ? 0 : rawLevel === "3" ? 3 : 2; // giá trị lạ → mức an toàn 2
@@ -70,6 +73,7 @@ Deno.serve((req) =>
     store,
     now: () => Date.now(),
     general: { minRole: generalMin },
+    rateLimit,
     price,
     data: dataLevel === 0 ? undefined : { level: dataLevel, source: makeSource },
     newRef: () => crypto.randomUUID().slice(0, 8),
