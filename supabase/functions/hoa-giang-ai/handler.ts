@@ -268,6 +268,7 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   const useData = !onlyGeneral && Boolean(d.data);
   const upstreamFail = (kind: string | undefined, status: number) => {
     if (kind === "config") { finish(502, "ai_config", { user: user!.id, upstream: status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
+    if (kind === "busy") { finish(503, "ai_busy", { user: user!.id, upstream: status }); return reply(503, { code: "ai_quota", message: "Máy chủ Gemini đang quá tải tạm thời (đã tự thử lại 1 lần). Đợi khoảng 1 phút rồi bấm Thử lại." }); }
     if (kind === "quota") { finish(503, "ai_quota", { user: user!.id }); return reply(503, { code: "ai_quota", message: "Trợ lý AI đang quá tải hoặc hết hạn mức. Thử lại sau." }); }
     finish(502, "ai_error", { user: user!.id, upstream: status }); return reply(502, { code: "ai_error", message: "Trợ lý AI đang gặp lỗi. Thử lại sau." });
   };

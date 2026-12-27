@@ -12,7 +12,7 @@ export type Turn =
 export type GenRequest = { system: string; turns: Turn[]; tools?: ToolSpec[]; maxOutputTokens: number; signal: AbortSignal };
 export type GenResult =
   | { ok: true; text: string; toolCalls: ToolCall[]; providerState: unknown; usage: { in: number; out: number } }
-  | { ok: false; kind: "config" | "quota" | "upstream"; status: number };
+  | { ok: false; kind: "config" | "quota" | "busy" | "upstream"; status: number };
 
 export interface ModelAdapter {
   readonly provider: string;
@@ -59,10 +59,16 @@ export class GeminiAdapter implements ModelAdapter {
       generationConfig: { maxOutputTokens: req.maxOutputTokens },
     };
     if (req.tools?.length) payload.tools = [{ functionDeclarations: req.tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(t.parameters) })) }];
-    const r = await this.transport(payload, req.signal);
+    let r = await this.transport(payload, req.signal);
+    // Lỗi tạm thời phía Gemini (500/502/503/504, thường là quá tải): thử lại đúng 1 lần sau ~0,8 giây
+    if ([500, 502, 503, 504].includes(r.status) && !req.signal?.aborted) {
+      await new Promise((ok) => setTimeout(ok, 800));
+      if (!req.signal?.aborted) r = await this.transport(payload, req.signal);
+    }
     // Gemini: 400 khóa sai (API_KEY_INVALID), 401/403 không có quyền, 404 sai tên mô hình; 429 hết hạn mức
     if ([400, 401, 403, 404].includes(r.status)) return { ok: false, kind: "config", status: r.status };
     if (r.status === 429) return { ok: false, kind: "quota", status: r.status };
+    if ([500, 502, 503, 504].includes(r.status)) return { ok: false, kind: "busy", status: r.status };
     if (r.status < 200 || r.status >= 300) return { ok: false, kind: "upstream", status: r.status };
     const json = r.json as { candidates?: { content?: { parts?: Part[] } }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } } | null;
     const parts = json?.candidates?.[0]?.content?.parts;

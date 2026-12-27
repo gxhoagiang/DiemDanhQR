@@ -10,7 +10,7 @@ export const BRAIN = { maxRounds: 4, maxCallsPerRound: 4, maxToolCalls: 8, maxRe
 export type Scope = { from?: string; to?: string; class?: string; kind?: string; student?: string };
 export type BrainResult =
   | { ok: true; text: string; tools: string[]; verified: boolean; fallback: boolean; tokensIn: number; tokensOut: number; scope: Scope | null; asOf: string | null; pages: string[]; steps: Step[]; modelCalls: number }
-  | { ok: false; upstream: number; code: "upstream" | "empty" | "too_many_rounds"; kind?: "config" | "quota" | "upstream" };
+  | { ok: false; upstream: number; code: "upstream" | "empty" | "too_many_rounds"; kind?: "config" | "quota" | "busy" | "upstream" };
 export type Step = { tool: string; ok: boolean; ms: number }; // nhật ký thật của nhiệm vụ: không chứa nội dung, chỉ tên công cụ/kết quả/thời gian
 
 const PAGE_OF: Record<string, string> = { get_attendance_overview: "dashboard", get_attendance_summary: "stats", get_class_attendance_stats: "stats", get_attendance_trend: "stats", compare_periods: "stats", list_students_needing_attention: "stats", get_student_attendance: "students", search_students: "students" };

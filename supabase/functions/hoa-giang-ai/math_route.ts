@@ -71,7 +71,7 @@ export function composeSolution(r: MathResult, opts: { detailed?: boolean } = {}
   if (opts.detailed !== false) { lines.push("", "**Các bước giải**"); r.steps.forEach((s, i) => lines.push(s.startsWith("  ") ? s : `${i + 1}. ${s}`)); }
   lines.push("", `**Kết quả**: ${r.answer}`);
   if (r.notes.length) lines.push("", ...r.notes.map((n) => `Lưu ý: ${n}`));
-  lines.push("", `**Kiểm tra** (${r.verification.method || "—"}): ${tick(r.verification.passed)}${r.verification.detail ? ` — ${r.verification.detail}` : ""}`);
+  lines.push("", `**Kiểm tra** (${r.verification.method || "—"}): ${tick(r.verification.passed)}${r.verification.detail && r.verification.detail !== "khớp" ? ` — ${r.verification.detail}` : ""}`);
   lines.push("", r.exact ? "Tính bằng thuật toán toán học nội bộ (kết quả chính xác), không do AI đoán." : "Có phần kết quả gần đúng (tính số), đã ghi rõ ở trên.");
   return lines.join("\n");
 }
