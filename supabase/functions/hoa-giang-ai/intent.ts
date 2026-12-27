@@ -23,7 +23,14 @@ const FOLLOW_UP = /^(còn|thế|vậy|và|so với|thế còn|vậy còn|lớp|e
 // tín hiệu kiến thức chung rõ ràng (thắng cả khi trùng từ khóa mơ hồ như "buổi")
 const GENERAL_CUE = /(python|javascript|java\b|c\+\+|html|css|sql\b|lập trình|chương trình|thuật toán|đạo hàm|tích phân|giới hạn|\blim\b|vectơ|vector|mặt phẳng|hình học|phương trình|xác suất|ma trận|định lý|công thức|vật lý|hóa học|sinh học|lịch sử|địa lý|toán\b|giải thích|là gì\b|nghĩa là|dịch|viết (một|bài|đoạn|email|thư)|tóm tắt)/i;
 
-export function classifyIntent(text: string, opts: { hasScope?: boolean } = {}): Intent {
+// Câu hỏi nối tiếp ngắn ("ông còn tên gọi khác không?") ngay sau một câu về đạo vẫn thuộc về đạo, trừ khi rõ ràng là chuyện khác
+const TECH_CUE = /(python|javascript|java\b|c\+\+|html|css|sql\b|lập trình|thuật toán|đạo hàm|tích phân|\blim\b|vectơ|vector|phương trình|toán\b|website|trang web)/i;
+export function classifyIntent(text: string, opts: { hasScope?: boolean; prev?: Intent } = {}): Intent {
+  const r = classifyBase(text, opts);
+  if (opts.prev === "faith" && (r === "general" || r === "unclear") && text.trim().length < 120 && !TECH_CUE.test(text)) return "faith";
+  return r;
+}
+function classifyBase(text: string, opts: { hasScope?: boolean } = {}): Intent {
   const t = text.trim();
   if (FAITH_KW.test(t) && !DATA_CUE.test(t)) return "faith";
   const web = WEBSITE_KW.test(t) || CLASS_WORD.test(t);

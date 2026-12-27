@@ -36,7 +36,7 @@
   }
 
   // Hiển thị an toàn: chỉ dùng textContent (không innerHTML). Hỗ trợ "- mục", **đậm**, khối mã ```...```, và lũy thừa x^2 → x²
-  const POW = /([A-Za-z0-9)\]])\^(\(?-?[A-Za-z0-9./]+\)?)/g;
+  const POW = /([A-Za-z0-9)\]])\^(\([^()]*\)|-?[A-Za-z0-9]+(?:[./][A-Za-z0-9]+)*)/g;
   function mathText(node, text, full) {
     if (full) text = text.replace(/\bsqrt\(/g, "√(").replace(/\bpi\b/g, "π").replace(/<=/g, "≤").replace(/>=/g, "≥").replace(/ln\|/g, "ln|");
     let last = 0; let m;

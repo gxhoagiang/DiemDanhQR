@@ -236,7 +236,9 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   const history: Turn[] = v.messages.map((m) => (m.role === "assistant" ? { role: "assistant", text: m.content } : { role: "user", text: m.content }));
   const generalOn = Boolean(d.general) && d.general!.minRole !== "off" && (RANK[user.role] ?? 0) >= RANK[d.general!.minRole];
   const lastUser = [...v.messages].reverse().find((m) => m.role === "user");
-  const intent: Intent = classifyIntent(lastUser?.content ?? "", { hasScope: Boolean(v.scope) });
+  const userMsgs = v.messages.filter((m) => m.role === "user");
+  const prevUser = userMsgs.length >= 2 ? userMsgs[userMsgs.length - 2] : undefined;
+  const intent: Intent = classifyIntent(lastUser?.content ?? "", { hasScope: Boolean(v.scope), prev: prevUser ? classifyIntent(prevUser.content) : undefined });
   const today = vnToday(d.now());
   // (1) Câu hỏi kiến thức chung nhưng chế độ đa năng tắt: nói đúng nguyên nhân, không gọi AI, không bảo "liên hệ Admin"
   if (intent === "general" && !generalOn) {
