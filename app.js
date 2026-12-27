@@ -752,11 +752,11 @@ $("import-btn").addEventListener("click", async () => {
     const date = birth ? parseDate(birth) : null; // ngày sinh, giới tính có thể để trống, bổ sung sau
     const partial = birth && !date ? birth : ""; // ngày sinh chưa đủ (vd .../10/2019): giữ dạng chữ
     const g = gender ? { nam: "Nam", "nữ": "Nữ" }[gender.normalize("NFC").toLowerCase()] : "";
-    if (!name || g === undefined || !className) {
-      errors.push(`Dòng ${i + 1}: ${!name ? "thiếu họ tên" : g === undefined ? "giới tính phải là Nam hoặc Nữ (hoặc để trống)" : "thiếu lớp"}`);
+    if (!name || g === undefined) {
+      errors.push(`Dòng ${i + 1}: ${!name ? "thiếu họ tên" : "giới tính phải là Nam hoặc Nữ (hoặc để trống)"}`);
       return;
     }
-    const row = { saint_name: saint, full_name: name, birth_date: date, birth_text: partial, gender: g, class_name: className, area };
+    const row = { saint_name: saint, full_name: name, birth_date: date, birth_text: partial, gender: g, class_name: className || clean($("import-default-class")?.value) || NO_CLASS, area };
     if (seen.has(key(row))) return skipped++; // đã có trong danh sách
     seen.add(key(row));
     rows.push(row);
@@ -892,15 +892,17 @@ $("print-class-btn").addEventListener("click", () => {
 });
 $("print-all").addEventListener("click", () => printCards(searchResult().filter((s) => s.active)));
 
-// ===== Nhập học sinh từ Excel =====
+// ===== Nhập học sinh từ Excel (nhiều file một lúc; chỉ bắt buộc có Họ tên) =====
 const HEADERS = ["Tên thánh", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp"];
 const OPTIONAL_HEADERS = ["Khu"]; // cột không bắt buộc
+const NO_CLASS = "Chưa xếp lớp";
+const KNOWN_CLASSES = ["Đồng Mạ Non", "Nảy Mầm", ...["I", "II", "III"].flatMap((n) => ["Rước Lễ", "Thêm Sức"].map((c) => `${c} ${n}`))];
 
 // Chuẩn hóa chữ để so sánh (tiếng Việt có 2 kiểu gõ dấu nên cần normalize)
 const clean = (value) => String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
 const same = (value) => clean(value).toLowerCase();
 
-// Đổi ngày trong Excel (số, hoặc chữ 20/03/2015) thành 2015-03-20. Sai thì trả về null.
+// Đổi ngày trong Excel (số, chữ 20/03/2015 hoặc 2015-03-20) thành 2015-03-20. Sai thì trả về null.
 function toDate(value, allowFuture = false) {
   let y, m, d;
   if (typeof value === "number") {
@@ -908,9 +910,11 @@ function toDate(value, allowFuture = false) {
     if (!parts) return null;
     ({ y, m, d } = parts);
   } else {
-    const match = clean(value).match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-    if (!match) return null;
-    [d, m, y] = match.slice(1).map(Number);
+    const text = clean(value);
+    let match = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+    if (match) [d, m, y] = match.slice(1).map(Number);
+    else if ((match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T].*)?$/))) [y, m, d] = match.slice(1).map(Number);
+    else return null;
   }
   const check = new Date(Date.UTC(y, m - 1, d));
   if (check.getUTCDate() !== d || check.getUTCMonth() !== m - 1) return null; // ví dụ 31/02
@@ -918,47 +922,122 @@ function toDate(value, allowFuture = false) {
   return y >= 1900 && y <= 2100 && (allowFuture || iso <= today()) ? iso : null;
 }
 
-// Đọc các dòng trong file, chia thành: hợp lệ, lỗi, trùng
-function checkRows(rows) {
-  const header = (rows[0] || []).map(same);
-  const column = HEADERS.map((name) => header.indexOf(same(name)));
-  const missing = HEADERS.filter((_, i) => column[i] === -1);
-  if (missing.length) return { fatal: "File thiếu cột: " + missing.join(", ") };
+// Số 1/2/3 đứng riêng thành I/II/III để "Thêm Sức 3" khớp "Thêm Sức III"
+const classKey = (text) => plain(text).replace(/\b3\b/g, "iii").replace(/\b2\b/g, "ii").replace(/\b1\b/g, "i").replace(/\s+/g, " ").trim();
 
-  const key = (s) => same(s.full_name) + "|" + (s.birth_date || "") + "|" + (s.birth_date ? "" : same(s.class_name));
-  const seen = new Set(students.map(key));
-  const areaCol = header.indexOf(same("Khu"));
-  const valid = [], errors = [], partial = [];
-  let duplicates = 0;
-
-  rows.slice(1).forEach((row, index) => {
-    const [saint, name, birth, gender, className] = column.map((i) => row[i]);
-    if (![saint, name, birth, gender, className].some((v) => clean(v))) return; // dòng trống
-
-    const student = {
-      saint_name: clean(saint),
-      full_name: clean(name),
-      birth_date: clean(birth) ? toDate(birth) : null, // để trống được, bổ sung sau
-      birth_text: "",
-      area: areaCol >= 0 ? clean(row[areaCol]) : "",
-      gender: clean(gender) ? ["Nam", "Nữ"].find((g) => same(g) === same(gender)) : "",
-      class_name: clean(className),
-    };
-    const wrong = [];
-    if (!student.full_name) wrong.push("thiếu họ tên");
-    // ngày sinh viết chưa đủ (vd ".../10/2019", "37/06/2012"): không bỏ em đi, giữ nguyên chữ để sửa sau
-    if (clean(birth) && !student.birth_date) { student.birth_text = clean(birth); partial.push(`Dòng ${index + 2}: ${student.full_name} (ngày sinh "${clean(birth)}")`); }
-    if (student.gender === undefined) wrong.push("giới tính phải là Nam hoặc Nữ (hoặc để trống)");
-    if (!student.class_name) wrong.push("thiếu lớp");
-
-    if (wrong.length) errors.push(`Dòng ${index + 2}: ${wrong.join(", ")}`);
-    else if (seen.has(key(student))) duplicates++;
-    else {
-      seen.add(key(student));
-      valid.push(student);
+// Đoán lớp từ chữ (dòng tiêu đề, tên file): lấy tên lớp dài nhất xuất hiện nguyên từ
+function guessClass(texts) {
+  const names = [...new Set([...students.map((s) => s.class_name).filter((c) => c && c !== NO_CLASS), ...KNOWN_CLASSES])];
+  for (const text of texts) {
+    const hay = " " + classKey(text).replace(/[^a-z0-9]+/g, " ") + " ";
+    let best = null;
+    for (const name of names) {
+      const k = classKey(name).replace(/[^a-z0-9]+/g, " ");
+      if (k && hay.includes(" " + k + " ") && (!best || k.length > best.k.length)) best = { name, k };
     }
+    if (best) return best.name;
+  }
+  return "";
+}
+
+// Tìm dòng tiêu đề (trong 15 dòng đầu) và vị trí các cột. Chỉ cần có cột Họ tên.
+function findColumns(rows) {
+  for (let r = 0; r < Math.min(rows.length, 15); r++) {
+    const cells = (rows[r] || []).map((c) => plain(clean(c)).replace(/\s+/g, " "));
+    let name = cells.findIndex((c) => c === "ho va ten" || c === "ho ten" || c === "ho & ten");
+    if (name < 0) name = cells.findIndex((c) => c === "ten" || c === "hoc sinh");
+    if (name < 0) continue;
+    const find = (test) => cells.findIndex(test);
+    return {
+      headerRow: r, name,
+      saint: find((c) => c === "ten thanh" || c === "thanh"),
+      birth: find((c) => c.includes("sinh") && !c.includes("noi sinh")),
+      gender: find((c) => c.includes("gioi tinh") || c === "phai"),
+      className: find((c) => c === "lop" || c === "ten lop"),
+      area: find((c) => c === "khu" || c === "giao khu"),
+    };
+  }
+  return null;
+}
+
+// Đọc 1 file: chọn sheet "DANH SÁCH" (hoặc sheet đầu có cột Họ tên), bỏ qua sheet điểm/điểm danh
+function readWorkbook(book, fileName, defaultClass) {
+  const order = [...book.SheetNames].sort((a, b) => (plain(b) === "danh sach") - (plain(a) === "danh sach"));
+  let sheetName = "", rows = [], cols = null;
+  for (const name of order) {
+    rows = XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, blankrows: true, raw: true });
+    cols = findColumns(rows);
+    if (cols) { sheetName = name; break; }
+  }
+  const info = { sheet: sheetName, note: "", rows: [], skipped: 0, noName: 0, warnings: [] };
+  if (!cols) { // không thấy tiêu đề: coi cột A là danh sách họ tên
+    sheetName = book.SheetNames[0];
+    rows = XLSX.utils.sheet_to_json(book.Sheets[sheetName], { header: 1, blankrows: true, raw: true });
+    cols = { headerRow: -1, name: 0, saint: -1, birth: -1, gender: -1, className: -1, area: -1 };
+    info.sheet = sheetName;
+    info.note = "không thấy dòng tiêu đề, coi cột A là họ tên";
+  }
+  const titleText = rows.slice(0, Math.max(cols.headerRow, 0)).flat().map(clean).join(" ");
+  const fileClass = guessClass([titleText, fileName.replace(/\.[^.]+$/, "")]);
+  info.fileClass = fileClass || defaultClass || NO_CLASS;
+  info.hasClassCol = cols.className >= 0;
+  info.classFrom = fileClass ? "tên file/tiêu đề" : defaultClass ? "ô lớp mặc định" : info.hasClassCol ? "cột Lớp" : "chưa biết";
+
+  rows.slice(cols.headerRow + 1).forEach((row, i) => {
+    const name = clean(row[cols.name]);
+    const line = cols.headerRow + 2 + i;
+    if (!name || /^\d+$/.test(name)) { if (row.some((c) => clean(c) && !/^\d+$/.test(clean(c)))) info.noName++; return; }
+    const cell = (c) => (c >= 0 ? row[c] : "");
+    const birthRaw = clean(cell(cols.birth));
+    const birthDate = birthRaw ? toDate(cell(cols.birth)) : null;
+    const genderRaw = clean(cell(cols.gender));
+    const gender = genderRaw ? ({ nam: "Nam", nu: "Nữ" })[plain(genderRaw)] ?? "" : "";
+    if (genderRaw && !gender) info.warnings.push(`Dòng ${line}: ${name} (giới tính "${genderRaw}" không hiểu, để trống)`);
+    if (birthRaw && !birthDate) info.warnings.push(`Dòng ${line}: ${name} (ngày sinh "${birthRaw}" chưa đủ/sai, lưu dạng chữ)`);
+    info.rows.push({
+      saint_name: clean(cell(cols.saint)), full_name: name,
+      birth_date: birthDate, birth_text: birthRaw && !birthDate ? birthRaw : "",
+      gender, area: clean(cell(cols.area)), class_name: clean(cell(cols.className)) || info.fileClass,
+    });
   });
-  return { valid, errors, duplicates, partial };
+  return info;
+}
+
+// Gộp các em vừa đọc vào danh sách: em mới → thêm; em đã có → chỉ điền chỗ còn trống
+function mergeRows(parsed, existing) {
+  const pool = existing.map((s) => ({ ref: s, db: true, patch: {} }));
+  const toInsert = [], stats = { added: 0, filled: 0, complete: 0, ambiguous: [], conflicts: [] };
+  const emptyClass = (c) => !c || c === NO_CLASS;
+  for (const row of parsed) {
+    const hits = pool.filter((p) => {
+      const s = { ...p.ref, ...p.patch };
+      return plain(s.full_name) === plain(row.full_name)
+        && (emptyClass(s.class_name) || emptyClass(row.class_name) || same(s.class_name) === same(row.class_name))
+        && (!s.birth_date || !row.birth_date || s.birth_date === row.birth_date);
+    });
+    if (!hits.length) {
+      const entry = { ref: { ...row }, db: false, patch: {} };
+      pool.push(entry); toInsert.push(entry); stats.added++;
+      continue;
+    }
+    if (hits.length > 1) { stats.ambiguous.push(row.full_name); continue; }
+    const target = hits[0], now = { ...target.ref, ...target.patch }, fill = {};
+    for (const f of ["saint_name", "area", "gender"]) {
+      if (row[f] && !now[f]) fill[f] = row[f];
+      else if (row[f] && now[f] && same(row[f]) !== same(now[f])) stats.conflicts.push(`${row.full_name} (${{ saint_name: "tên thánh", area: "khu", gender: "giới tính" }[f]})`);
+    }
+    if (emptyClass(now.class_name) && !emptyClass(row.class_name)) fill.class_name = row.class_name;
+    if (row.birth_date && !now.birth_date) { fill.birth_date = row.birth_date; if (now.birth_text) fill.birth_text = ""; }
+    else if (row.birth_text && !now.birth_date && !now.birth_text) fill.birth_text = row.birth_text;
+    if (!Object.keys(fill).length) { stats.complete++; continue; }
+    Object.assign(target.patch, fill);
+    if (target.db) stats.filled++; else stats.complete++; // dòng trùng ngay trong đợt nhập: gộp, không đếm là em mới
+  }
+  return {
+    inserts: toInsert.map((e) => ({ ...e.ref, ...e.patch })),
+    updates: pool.filter((p) => p.db && Object.keys(p.patch).length).map((p) => ({ id: p.ref.id, patch: p.patch })),
+    stats,
+  };
 }
 
 $("template-btn").addEventListener("click", () => {
@@ -971,28 +1050,44 @@ $("template-btn").addEventListener("click", () => {
 
 $("excel-file").addEventListener("change", async (e) => {
   const input = e.target;
-  const file = input.files[0];
-  if (!file) return;
-  $("import-errors").replaceChildren();
+  const files = [...input.files];
+  if (!files.length) return;
+  const list = $("import-errors");
+  list.replaceChildren();
   input.disabled = true;
   try {
-    // raw: true giữ nguyên chữ trong file CSV, không tự đoán ngày theo kiểu Mỹ
-    const book = XLSX.read(await file.arrayBuffer(), { raw: true });
     await loadStudents(); // lấy danh sách mới nhất để so trùng
-    const result = checkRows(XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, blankrows: true, raw: true }));
-    if (result.fatal) return popup(result.fatal, "red");
+    const defaultClass = clean($("import-default-class")?.value);
+    const lines = [], parsed = [];
+    for (const file of files) {
+      try {
+        // raw: true giữ nguyên chữ trong file CSV, không tự đoán ngày theo kiểu Mỹ
+        const info = readWorkbook(XLSX.read(await file.arrayBuffer(), { raw: true }), file.name, defaultClass);
+        parsed.push(...info.rows);
+        lines.push(`${file.name}: đọc ${info.rows.length} em (sheet "${info.sheet}", lớp ${info.hasClassCol ? "theo cột Lớp trong file, thiếu thì " : ""}"${info.fileClass}" lấy từ ${info.classFrom})` +
+          (info.note ? ` — ${info.note}` : "") + (info.noName ? ` — bỏ ${info.noName} dòng có số thứ tự nhưng chưa có tên` : ""));
+        if (info.classFrom === "chưa biết") lines.push(`  ⚠ ${file.name}: không biết lớp nào, tạm xếp "${NO_CLASS}". Gõ lớp vào ô "Lớp mặc định" rồi chọn lại file nếu muốn.`);
+        info.warnings.slice(0, 20).forEach((w) => lines.push("  • " + w));
+        if (info.warnings.length > 20) lines.push(`  • … và ${info.warnings.length - 20} cảnh báo nữa`);
+      } catch (error) {
+        lines.push(`${file.name}: KHÔNG đọc được (${error.message})`);
+      }
+    }
+    const { inserts, updates, stats } = mergeRows(parsed, students);
+    lines.push(`Tổng: ${parsed.length} dòng có tên → thêm mới ${stats.added}, bổ sung thông tin cho em đã có ${updates.length}, đã đủ/trùng ${stats.complete}.`);
+    if (stats.ambiguous.length) lines.push(`⚠ Bỏ qua ${stats.ambiguous.length} em vì có nhiều em trùng tên, không biết là em nào: ${stats.ambiguous.slice(0, 10).join(", ")}`);
+    if (stats.conflicts.length) lines.push(`⚠ ${stats.conflicts.length} chỗ khác với dữ liệu đang có (giữ nguyên, không ghi đè): ${stats.conflicts.slice(0, 10).join("; ")}`);
+    list.replaceChildren(...lines.map((text) => el("li", text)));
+    if (!inserts.length && !updates.length) return popup("Không có gì mới để thêm hoặc bổ sung", "orange");
+    if (!confirm(`Từ ${files.length} file:\n• Thêm ${inserts.length} em mới\n• Bổ sung chỗ trống cho ${updates.length} em đã có (không ghi đè dữ liệu cũ)\n` +
+      `• ${stats.complete} em đã đủ/trùng, bỏ qua\nChi tiết xem danh sách ngay dưới nút chọn file. Tiếp tục?`)) return;
 
-    const { valid, errors, duplicates, partial } = result;
-    $("import-errors").replaceChildren(...errors.map((text) => el("li", text)),
-      ...partial.map((text) => el("li", "Ngày sinh chưa đủ, đã lưu dạng chữ: " + text)));
-    if (!valid.length) return popup(`Không có em nào để thêm (lỗi ${errors.length}, trùng ${duplicates})`, "orange");
-    if (!confirm(`Thêm ${valid.length} học sinh?\nBỏ qua: ${errors.length} dòng lỗi, ${duplicates} em đã có.` +
-      (partial.length ? `\n${partial.length} em có ngày sinh chưa đủ/sai: lưu dạng chữ, bạn sửa sau bằng nút Sửa.` : ""))) return;
-
-    await run(db.from("students").insert(valid));
+    // Thêm theo từng nhóm 500 em, đúng thứ tự trong file để mã HS tăng theo thứ tự
+    for (let i = 0; i < inserts.length; i += 500) await run(db.from("students").insert(inserts.slice(i, i + 500)));
+    for (const { id, patch } of updates) await run(db.from("students").update(patch).eq("id", id));
     await loadStudents();
     renderAttendance();
-    popup(`Đã thêm ${valid.length} học sinh`, "green");
+    popup(`Đã thêm ${inserts.length} em, bổ sung ${updates.length} em`, "green");
   } catch (error) {
     popup("Không nhập được file: " + error.message, "red");
   } finally {
