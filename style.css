@@ -625,7 +625,7 @@ body.ai-open #ai-fab:not(.in-head) { display: none; }
 .ai-head button { margin: 0; padding: 6px 10px; background: transparent; border: 1px solid #ffffff40; color: white; font-size: 13px; }
 .ai-head button:hover { background: #ffffff1a; }
 
-#ai-log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; overscroll-behavior: contain; }
+#ai-log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 14px 20px; scroll-padding-bottom: 20px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; overscroll-behavior: contain; }
 .ai-welcome { padding: 14px; border-radius: 12px; background: white; border: 1px solid var(--line); }
 .ai-welcome p { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
 .ai-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 92%; }
@@ -798,3 +798,11 @@ body.ai-open .head-buttons #ai-fab { display: inline-flex; }
 /* AI: thanh dưới câu trả lời */
 .ai-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
 .ai-actions small{flex-basis:100%}
+
+/* Hòa Giang AI: khối mã, lũy thừa, nhãn nguồn câu trả lời */
+.ai-body pre { margin: 0 0 6px; padding: 9px 11px; overflow-x: auto; background: #f4f6f8; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.ai-body pre code { font-family: ui-monospace, Consolas, "Courier New", monospace; white-space: pre; }
+.ai-body sup { font-size: 0.75em; line-height: 0; }
+.ai-src { display: block; width: 100%; padding: 3px 8px; border-radius: 6px; font-size: 12px; line-height: 1.35; }
+.ai-src.general { background: #fff6e0; color: #6b4c00; border: 1px solid #f0dca0; }
+.ai-src.math { background: #e8f1fb; color: #1d4a7a; border: 1px solid #bcd3ec; }

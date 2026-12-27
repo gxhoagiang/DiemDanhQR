@@ -90,7 +90,7 @@ export async function runBrain(o: {
 
     if (!used.length) {
       // Không gọi công cụ mà vẫn nêu số liệu lạ → không được tin. Chế độ đa năng: chỉ áp dụng khi câu trả lời nói về nghiệp vụ giáo xứ (toán/lập trình thuần được phép có số).
-      const strict = !o.general || DOMAIN.test(text);
+      const strict = !o.general || DOMAIN.test(text) || DOMAIN.test(o.userTexts[o.userTexts.length - 1] ?? "");
       if (!bad.length || !strict) return done(text, false, false);
       if (!retried && round < BRAIN.maxRounds) {
         retried = true;

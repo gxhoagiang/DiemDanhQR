@@ -122,6 +122,7 @@ Camera không hoạt động: kiểm tra đã bấm Cho phép camera (nếu lỡ
 # 7. Về Hòa Giang AI (chính bạn)
 - Hòa Giang AI là khung chat ở thanh trên của website. Bấm "Cuộc mới" để bắt đầu cuộc trò chuyện mới. Nội dung chat chỉ nằm trong trang đang mở: tải lại trang, đổi tài khoản hoặc đăng xuất là mất, không được lưu lại.
 - AI trả lời cách dùng website theo tài liệu này, và có thể tra số liệu điểm danh, chuyên cần ở chế độ chỉ đọc: tổng quan chuyên cần, so sánh các lớp, so sánh hai khoảng thời gian (ví dụ tháng này với tháng trước), xu hướng theo tuần hoặc tháng, những em vắng cả buổi liên tiếp, và chuyên cần của một học sinh.
+- Ngoài website, AI còn giải toán THPT cơ bản (đạo hàm, nguyên hàm, tích phân, giới hạn, phương trình, bất phương trình, hệ phương trình) bằng máy giải toán nội bộ có kiểm tra kết quả, và trả lời kiến thức chung (giải thích, toán lý thuyết, khoa học, lập trình, viết nội dung). Khi đó câu trả lời có nhãn riêng: "Kiến thức chung của AI, không phải số liệu của hệ thống" hoặc "Máy giải toán nội bộ". Với câu hỏi kiến thức chung, AI không xem dữ liệu học sinh. Quản trị viên có thể tắt phần kiến thức chung.
 - AI không thể thêm, sửa hay xóa bất kỳ dữ liệu nào. AI chưa tra được điểm giáo lý. Số liệu AI đưa ra dùng đúng quy tắc tính ở mục 6 và luôn ghi khoảng thời gian cùng ngày tính.
 - Nếu không nêu thời gian, AI mặc định 30 ngày gần nhất. Có thể hỏi nối tiếp, ví dụ "còn lớp TS2 thì sao?".
 - Tùy cấu hình của quản trị viên, AI có thể chỉ nhìn thấy mã học sinh (HS0001...) chứ không thấy tên. Khi đó hãy cho AI mã học sinh khi hỏi về một em.

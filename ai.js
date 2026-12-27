@@ -35,37 +35,56 @@
     statusEl.dataset.tone = tone || "";
   }
 
-  // Hiển thị an toàn: chỉ dùng textContent, hỗ trợ "- mục" và **đậm**
-  function inline(node, text) {
+  // Hiển thị an toàn: chỉ dùng textContent (không innerHTML). Hỗ trợ "- mục", **đậm**, khối mã ```...```, và lũy thừa x^2 → x²
+  const POW = /([A-Za-z0-9)\]])\^(\(?-?[A-Za-z0-9./]+\)?)/g;
+  function mathText(node, text, full) {
+    if (full) text = text.replace(/\bsqrt\(/g, "√(").replace(/\bpi\b/g, "π").replace(/<=/g, "≤").replace(/>=/g, "≥").replace(/ln\|/g, "ln|");
+    let last = 0; let m;
+    POW.lastIndex = 0;
+    while ((m = POW.exec(text))) {
+      if (m.index > last) node.append(document.createTextNode(text.slice(last, m.index)));
+      node.append(document.createTextNode(m[1]));
+      const sup = document.createElement("sup"); sup.textContent = m[2].replace(/^\((.*)\)$/, "$1"); node.append(sup);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) node.append(document.createTextNode(text.slice(last)));
+  }
+  function inline(node, text, full) {
     text.split(/(\*\*[^*]+\*\*)/).forEach((part) => {
-      if (/^\*\*[^*]+\*\*$/.test(part)) { const b = document.createElement("strong"); b.textContent = part.slice(2, -2); node.append(b); }
-      else if (part) node.append(document.createTextNode(part));
+      if (/^\*\*[^*]+\*\*$/.test(part)) { const b = document.createElement("strong"); mathText(b, part.slice(2, -2), full); node.append(b); }
+      else if (part) mathText(node, part, full);
     });
   }
-  function renderText(box, text) {
-    let ul = null;
+  function renderText(box, text, full) {
+    let ul = null; let code = null;
     String(text).split("\n").forEach((line) => {
+      if (/^\s*```/.test(line)) {
+        if (code) { code = null; } else { ul = null; const pre = document.createElement("pre"); code = document.createElement("code"); pre.append(code); box.append(pre); }
+        return;
+      }
+      if (code) { code.append(document.createTextNode((code.textContent ? "\n" : "") + line)); return; }
       const m = /^\s*[-*•]\s+(.*)$/.exec(line);
       if (m) {
         if (!ul) { ul = document.createElement("ul"); box.append(ul); }
-        const li = document.createElement("li"); inline(li, m[1]); ul.append(li);
+        const li = document.createElement("li"); inline(li, m[1], full); ul.append(li);
       } else {
         ul = null;
         if (!line.trim()) return;
-        const p = document.createElement("p"); inline(p, line); box.append(p);
+        const p = document.createElement("p"); inline(p, line, full); box.append(p);
       }
     });
   }
 
-  function bubble(kind, text) {
+  function bubble(kind, text, full) {
     const row = document.createElement("div");
     row.className = "ai-msg " + kind;
     const body = document.createElement("div");
     body.className = "ai-body";
-    if (kind === "bot") renderText(body, text); else body.textContent = text;
+    if (kind === "bot") renderText(body, text, full); else body.textContent = text;
     row.append(body);
     log.append(row);
-    log.scrollTop = log.scrollHeight;
+    // câu trả lời dài hơn khung nhìn: cuộn tới ĐẦU câu trả lời (không bỏ lỡ phần mở đầu); ngắn thì cuộn xuống cuối
+    if (kind === "bot" && row.offsetHeight > log.clientHeight * 0.8) log.scrollTop = row.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 8; else log.scrollTop = log.scrollHeight;
     return row;
   }
 
@@ -74,7 +93,7 @@
     const w = document.createElement("div");
     w.className = "ai-welcome";
     const h = document.createElement("b"); h.textContent = "Xin chào, mình là Hòa Giang AI";
-    const p = document.createElement("p"); p.textContent = "Mình hướng dẫn cách dùng website và có thể tra số liệu điểm danh, chuyên cần (chỉ đọc, không sửa dữ liệu). Số liệu luôn kèm phạm vi và quy tắc tính; điểm giáo lý mình chưa tra được. Hãy kiểm lại ở trang Thống kê nếu cần chắc chắn.";
+    const p = document.createElement("p"); p.textContent = "Mình hướng dẫn cách dùng website, tra số liệu điểm danh (chỉ đọc, không sửa dữ liệu), giải toán THPT cơ bản và trả lời kiến thức chung. Số liệu hệ thống luôn kèm phạm vi và quy tắc tính; kiến thức chung được ghi rõ là không phải số liệu của hệ thống. Điểm giáo lý mình chưa tra được.";
     w.append(h, p);
     log.append(w);
     suggest.hidden = false;
@@ -84,6 +103,10 @@
   function decorate(row, body) {
     const bar = document.createElement("div");
     bar.className = "ai-actions";
+    const tag = (txt, cls) => { const el = document.createElement("small"); el.className = "ai-src " + cls; el.textContent = txt; bar.append(el); };
+    if (body.source === "general") tag("Kiến thức chung của AI, không phải số liệu của hệ thống. Có thể sai, hãy kiểm tra lại khi quan trọng.", "general");
+    else if (body.source === "math") tag("Máy giải toán nội bộ (không phải AI đoán), có kiểm tra độc lập.", "math");
+    else if (body.source === "none") tag("Chế độ kiến thức chung đang tắt.", "general");
     if (Array.isArray(body.tools) && body.tools.length && typeof body.as_of === "string") {
       const src = document.createElement("small");
       src.className = "muted";
@@ -159,7 +182,7 @@
         lastFailed = null;
         messages.push({ role: "assistant", content: body.reply });
         if (body.scope && typeof body.scope === "object") scope = body.scope;
-        decorate(bubble("bot", body.reply), body);
+        decorate(bubble("bot", body.reply, body.source === "math"), body);
         setStatus("Sẵn sàng", "ok");
       }
     } catch (e) {
@@ -170,7 +193,8 @@
       setStatus(aborted ? "Quá thời gian" : "Mất kết nối", "err");
     } finally {
       clearTimeout(timer);
-      busy = false; autosize(); log.scrollTop = log.scrollHeight;
+      busy = false; autosize();
+      { const last = log.lastElementChild; if (!(last && last.classList.contains("bot") && last.offsetHeight > log.clientHeight * 0.8)) log.scrollTop = log.scrollHeight; }
     }
   }
 

@@ -3,13 +3,13 @@
 import { type MathArgs, type MathResult, runMath } from "./math_ops.ts";
 
 const HAS_MATH = /[0-9^+\-*/()=<>≤≥]|sin|cos|tan|cot|ln|exp|sqrt|\bpi\b/i;
-const strip = (s: string) => s.trim().replace(/[?.!。]+$/g, "").replace(/\s*(nhé|nha|giúp mình|giúp tôi|giúp em|đi)$/i, "").trim();
+const strip = (s: string) => s.trim().replace(/[?.!。]+$/g, "").replace(/\s*(bằng|là|được)\s+(bao nhiêu|mấy)\s*$/i, "").replace(/[?.!。]+$/g, "").replace(/\s*(nhé|nha|giúp mình|giúp tôi|giúp em|đi)$/i, "").trim();
 const dropLead = (s: string) => s.replace(/^(hàm số\s+)?(y|f\(x\)|f\s*\(\s*[a-z]\s*\))\s*=\s*/i, "").trim();
 
 export function routeMath(text: string): MathArgs | null {
   const t0 = text.trim().replace(/\s+/g, " ");
   if (!t0 || t0.length > 300) return null;
-  const t = t0.replace(/^(hãy|vui lòng|cho mình hỏi|cho em hỏi|bạn hãy)\s+/i, "");
+  const t = strip(t0.replace(/^(hãy|vui lòng|cho mình hỏi|cho em hỏi|bạn hãy)\s+/i, ""));
   let m: RegExpMatchArray | null;
 
   // đạo hàm
