@@ -7,7 +7,7 @@ import { runBrain } from "./brain.ts";
 import { GeminiAdapter, type ModelAdapter, type Turn } from "./adapter.ts";
 import { routeMath, composeSolution } from "./math_route.ts";
 import { classifyIntent, type Intent } from "./intent.ts";
-import { FAITH_RULES, SAINT_QUY } from "./catholic.ts";
+import { FAITH_RULES, PRAYER_RULES, SAINT_QUY, routePrayer } from "./catholic.ts";
 import { runMath } from "./math_ops.ts";
 import { TOOLS, calculate, mathTool, vnToday, type DataSource, type Level, type ToolDef } from "./tools.ts";
 
@@ -86,6 +86,8 @@ Trong chế độ này bạn không truy cập dữ liệu học sinh/điểm da
 ${GENERAL_RULES}`;
 export const FAITH_PROMPT = (today: string) => `Bạn là Hòa Giang AI, trợ lý của Giáo xứ Hòa Giang. Câu hỏi này về đạo Công giáo. Luôn trả lời bằng tiếng Việt, hôm nay là ${today} (giờ Việt Nam). Trả lời trực tiếp, KHÔNG nói "chưa có thông tin trong tài liệu hướng dẫn" hay bảo "liên hệ Admin" cho câu hỏi đạo.
 ${FAITH_RULES}
+
+${PRAYER_RULES}
 
 ${SAINT_QUY}`;
 // Khi chế độ đa năng bị tắt mà câu hỏi nằm ngoài website
@@ -283,6 +285,15 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     clearTimeout(timer);
     finish(200, "ok", { user: user.id, role: user.role, intent, routed: "general_off", model_calls: 0, tokens_in: 0, tokens_out: 0, writes: false });
     return reply(200, { reply: OUT_OF_SCOPE_OFF, tools: [], scope: null, as_of: null, pages: [], source: "none" });
+  }
+  // (1b) Xin đọc lời kinh cố định -> trả nguyên văn đã đối chiếu (0 token, không thể sai chữ)
+  if (intent === "faith" && lastUser) {
+    const pr = routePrayer(lastUser.content);
+    if (pr) {
+      clearTimeout(timer);
+      finish(200, "ok", { user: user.id, role: user.role, intent, routed: "prayer_direct", model_calls: 0, tokens_in: 0, tokens_out: 0, writes: false });
+      return reply(200, { reply: pr, tools: [], scope: null, as_of: null, pages: [], source: "faith" });
+    }
   }
   // (2) Toán rõ ràng → thuật toán nội bộ (0 token, có kiểm chứng)
   if (generalOn) {
