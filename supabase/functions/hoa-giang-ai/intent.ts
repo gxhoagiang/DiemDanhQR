@@ -2,7 +2,12 @@
 //  website = hỏi về website/giáo xứ/điểm danh/học sinh (dùng tài liệu hướng dẫn + công cụ dữ liệu)
 //  general = kiến thức chung, giải thích, toán lý thuyết, lập trình... (không đụng dữ liệu giáo xứ)
 //  unclear = có thể là hướng dẫn thao tác website nhưng không rõ → dùng cả hai bộ quy tắc
-export type Intent = "website" | "general" | "unclear";
+//  faith   = hỏi về đạo Công giáo, các thánh, Kinh Thánh, phụng vụ (dùng tư liệu đạo, không đụng dữ liệu học sinh)
+export type Intent = "website" | "general" | "unclear" | "faith";
+
+const FAITH_KW = /(công giáo|kitô|ki-?tô|kito\b|thiên chúa|\bchúa\b|giê-?su|jesus|kinh thánh|tin mừng|đức mẹ|\bmaria\b|bí tích|phụng vụ|giáo hội|giáo hoàng|linh mục|giám mục|tử đạo|mân côi|phêrô|phero|phaolô|phaolo|đoàn công quý|công quí|\bthánh\b(?!\s*lễ)|thánh lễ (là|nghĩa|ý nghĩa)|tông đồ|mùa (vọng|chay)|phục sinh|giáng sinh|lạy cha|kính mừng|tin kính|ơn cứu độ|sám hối|xưng tội|rước lễ là|thêm sức là|bổn mạng|xứ đoàn|ơn gọi|thiên thần|phúc âm|thánh thể|đạo thiên chúa)/i;
+// có tín hiệu dữ liệu/ thao tác website thì KHÔNG coi là câu hỏi đạo (vd "bao nhiêu em vắng thánh lễ")
+const DATA_CUE = /(điểm danh|chuyên cần|\bvắng|có mặt|học sinh|thiếu nhi|\blớp\b(?!\s*\d)|\bbuổi\b|\bhs\d{3,}|mã hs|thẻ qr|quét|website|trang web|tài khoản|đăng nhập|thống kê|tổng quan|xuất excel|ngày nghỉ|phân quyền)/i;
 
 const WEBSITE_KW = new RegExp([
   "điểm danh", "chuyên cần", "vắng", "có mặt", "đi lễ", "thánh lễ", "giáo lý", "sinh hoạt", "\\bbuổi\\b", "học sinh", "thiếu nhi", "\\bem\\s+hs", "\\bhs\\d{3,}",
@@ -20,6 +25,7 @@ const GENERAL_CUE = /(python|javascript|java\b|c\+\+|html|css|sql\b|lập trình
 
 export function classifyIntent(text: string, opts: { hasScope?: boolean } = {}): Intent {
   const t = text.trim();
+  if (FAITH_KW.test(t) && !DATA_CUE.test(t)) return "faith";
   const web = WEBSITE_KW.test(t) || CLASS_WORD.test(t);
   const gen = GENERAL_CUE.test(t);
   if (web && !gen) return "website";

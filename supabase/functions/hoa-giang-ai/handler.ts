@@ -7,6 +7,7 @@ import { runBrain } from "./brain.ts";
 import { GeminiAdapter, type ModelAdapter, type Turn } from "./adapter.ts";
 import { routeMath, composeSolution } from "./math_route.ts";
 import { classifyIntent, type Intent } from "./intent.ts";
+import { FAITH_RULES, SAINT_QUY } from "./catholic.ts";
 import { runMath } from "./math_ops.ts";
 import { TOOLS, calculate, mathTool, vnToday, type DataSource, type Level, type ToolDef } from "./tools.ts";
 
@@ -68,6 +69,7 @@ export const GENERAL_RULES = `CHẾ ĐỘ ĐA NĂNG (được bật cho vai trò
 - Toán THPT (đạo hàm, nguyên hàm, tích phân, giới hạn, giải phương trình/bất phương trình/hệ, rút gọn): BẮT BUỘC gọi công cụ math rồi trình bày lại đáp án và các bước ĐÚNG như công cụ trả về, nêu rõ kết quả kiểm tra độc lập. Nếu math báo không xử lý được, nói thẳng là máy giải toán chưa hỗ trợ dạng này, chỉ gợi ý hướng làm và ghi rõ "chưa được kiểm chứng"; KHÔNG tự đưa đáp án như chắc chắn. Phép tính số học đơn giản dùng công cụ calculate. Với kiến thức chung, không bịa nguồn, tên tác giả, số liệu thống kê hay đường dẫn; không chắc thì nói không chắc.
 - Lập trình: viết code rõ ràng, giải thích ngắn; luôn nói rõ code CHƯA được chạy thử (bạn không chạy được code). Không đưa khóa/mật khẩu thật vào ví dụ.
 - Không giúp việc có hại hoặc vi phạm pháp luật. Không yêu cầu hay nhận thông tin cá nhân của trẻ em; nếu người dùng dán thông tin như vậy, nhắc họ không nên gửi.
+- Định dạng: văn bản thuần. KHÔNG dùng LaTeX hay ký hiệu $ (viết x^2, sqrt(x), lim x->0, a/b), KHÔNG dùng tiêu đề bắt đầu bằng #. Danh sách dùng gạch đầu dòng "- ".
 - Trả lời gọn, đúng trọng tâm, dưới ~300 từ trừ khi người dùng yêu cầu chi tiết.`;
 
 const RANK: Record<string, number> = { viewer: 1, editor: 2, admin: 3 };
@@ -77,6 +79,10 @@ export const GENERAL_PROMPT = (today: string) => `Bạn là Hòa Giang AI, trợ
 Bạn KHÔNG được nói "chưa có thông tin trong tài liệu hướng dẫn" hay bảo người dùng "liên hệ Admin" cho câu hỏi kiến thức thông thường: hãy trả lời trực tiếp. Chỉ khi thật sự không biết hoặc không chắc thì nói rõ là không chắc.
 Trong chế độ này bạn không truy cập dữ liệu học sinh/điểm danh. Nếu người dùng hỏi số liệu điểm danh, học sinh, lớp: nhờ họ hỏi riêng một câu về điểm danh để bạn tra dữ liệu thật.
 ${GENERAL_RULES}`;
+export const FAITH_PROMPT = (today: string) => `Bạn là Hòa Giang AI, trợ lý của Giáo xứ Hòa Giang. Câu hỏi này về đạo Công giáo. Luôn trả lời bằng tiếng Việt, hôm nay là ${today} (giờ Việt Nam). Trả lời trực tiếp, KHÔNG nói "chưa có thông tin trong tài liệu hướng dẫn" hay bảo "liên hệ Admin" cho câu hỏi đạo.
+${FAITH_RULES}
+
+${SAINT_QUY}`;
 // Khi chế độ đa năng bị tắt mà câu hỏi nằm ngoài website
 export const OUT_OF_SCOPE_OFF = "Hiện chế độ trả lời kiến thức chung (toán, khoa học, lập trình…) đang TẮT trên website này nên mình chỉ hỗ trợ cách dùng website Điểm Danh QR và tra số liệu điểm danh. Quản trị viên có thể bật chế độ này. Đây không phải lỗi của câu hỏi.";
 
@@ -251,13 +257,14 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     }
   }
   // (3) Chọn prompt + công cụ theo ý định
-  const onlyGeneral = intent === "general"; // đến đây chắc chắn generalOn
-  const base = onlyGeneral ? GENERAL_PROMPT(today) : d.data ? buildPrompt({ level: d.data.level, today }) : SYSTEM_PROMPT;
+  const faith = intent === "faith"; // câu hỏi về đạo: luôn được trả lời (không phụ thuộc chế độ đa năng), không có công cụ dữ liệu
+  const onlyGeneral = intent === "general" || faith; // intent general: chắc chắn generalOn
+  const base = faith ? FAITH_PROMPT(today) : onlyGeneral ? GENERAL_PROMPT(today) : d.data ? buildPrompt({ level: d.data.level, today }) : SYSTEM_PROMPT;
   const tail = !onlyGeneral && intent === "unclear" ? (generalOn ? "\n\n" + GENERAL_RULES : "\n\nNếu câu hỏi không phải về website/giáo xứ: chế độ trả lời kiến thức chung đang tắt, hãy nói ngắn gọn như vậy (không bảo liên hệ Admin).") : !onlyGeneral && generalOn ? "\n\n" + GENERAL_RULES : "";
   const system = `${base}${tail}\n\nVai trò của người đang hỏi trên website: ${user.role}.${d.data && !onlyGeneral ? scopeText(v.scope) : ""}`;
   const NO_DS: DataSource = { students: async () => { throw new Error("no data"); }, masses: async () => { throw new Error("no data"); }, attendance: async () => { throw new Error("no data"); }, holidays: async () => { throw new Error("no data"); } };
   const dataDefs: ToolDef[] = onlyGeneral ? [] : d.data ? (d.data.tools ?? TOOLS) : [];
-  const defs: ToolDef[] = [...dataDefs, ...(generalOn ? [calculate, mathTool].filter((x) => !dataDefs.some((y) => y.name === x.name)) : [])];
+  const defs: ToolDef[] = faith ? [] : [...dataDefs, ...(generalOn ? [calculate, mathTool].filter((x) => !dataDefs.some((y) => y.name === x.name)) : [])];
   const useData = !onlyGeneral && Boolean(d.data);
   const upstreamFail = (kind: string | undefined, status: number) => {
     if (kind === "config") { finish(502, "ai_config", { user: user!.id, upstream: status }); return reply(502, { code: "ai_config", message: "Trợ lý AI chưa được cấu hình đúng. Báo quản trị viên." }); }
@@ -268,7 +275,7 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     const b = await runBrain({
       system, history, defs, adapter: d.adapter ?? new GeminiAdapter(d.callAI), signal: ctl.signal, maxOutputTokens: LIMITS.maxOutputTokens,
       ctx: { ds: useData ? d.data!.source(auth) : NO_DS, level: d.data?.level ?? 2, now: d.now(), role: user.role },
-      userTexts: v.messages.filter((m) => m.role === "user").map((m) => m.content), knowledgeText: KNOWLEDGE, general: generalOn,
+      userTexts: v.messages.filter((m) => m.role === "user").map((m) => m.content), knowledgeText: faith ? KNOWLEDGE + "\n" + SAINT_QUY : KNOWLEDGE, general: generalOn || faith,
     });
     if (!b.ok) {
       if (b.code === "upstream") return upstreamFail(b.kind, b.upstream);
@@ -276,9 +283,9 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     }
     const cost = d.price ? Math.round(((b.tokensIn * d.price.inPerM + b.tokensOut * d.price.outPerM) / 1e6) * 1e6) / 1e6 : null;
     // Nhật ký chỉ có số liệu vận hành (không có nội dung câu hỏi/trả lời)
-    finish(200, "ok", { user: user.id, role: user.role, intent, routed: onlyGeneral ? "general" : "website", tokens_in: b.tokensIn, tokens_out: b.tokensOut, cost_usd_est: cost, model_calls: b.modelCalls, steps: b.steps, tools: b.tools, verified: b.verified, fallback: b.fallback, level: d.data?.level ?? null, general: generalOn, writes: false });
+    finish(200, "ok", { user: user.id, role: user.role, intent, routed: faith ? "faith" : onlyGeneral ? "general" : "website", tokens_in: b.tokensIn, tokens_out: b.tokensOut, cost_usd_est: cost, model_calls: b.modelCalls, steps: b.steps, tools: b.tools, verified: b.verified, fallback: b.fallback, level: d.data?.level ?? null, general: generalOn, writes: false });
     const dataTools = b.tools.filter((x) => x !== "calculate" && x !== "math");
-    const source = dataTools.length ? "website" : b.tools.includes("math") ? "math" : onlyGeneral || (generalOn && intent === "unclear") ? "general" : "website";
+    const source = faith ? "faith" : dataTools.length ? "website" : b.tools.includes("math") ? "math" : onlyGeneral || (generalOn && intent === "unclear") ? "general" : "website";
     return reply(200, { reply: b.text, tools: b.tools, scope: b.scope, as_of: b.asOf, pages: b.pages, source });
   } catch (e) {
     const aborted = (e as { name?: string })?.name === "AbortError";

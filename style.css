@@ -806,3 +806,6 @@ body.ai-open .head-buttons #ai-fab { display: inline-flex; }
 .ai-src { display: block; width: 100%; padding: 3px 8px; border-radius: 6px; font-size: 12px; line-height: 1.35; }
 .ai-src.general { background: #fff6e0; color: #6b4c00; border: 1px solid #f0dca0; }
 .ai-src.math { background: #e8f1fb; color: #1d4a7a; border: 1px solid #bcd3ec; }
+.ai-body .ai-h { margin: 8px 0 4px; }
+.ai-body code { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: .92em; background: #f4f6f8; padding: 0 3px; border-radius: 4px; }
+.ai-body pre code { background: transparent; padding: 0; }

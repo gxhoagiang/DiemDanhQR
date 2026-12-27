@@ -49,9 +49,23 @@
     }
     if (last < text.length) node.append(document.createTextNode(text.slice(last)));
   }
+  // Gemini đôi khi vẫn viết LaTeX ($...$, \\frac...). Chuyển sang ký tự thường dễ đọc (không hiển thị mã thô).
+  function unTex(t) {
+    if (!/[$\\]/.test(t)) return t;
+    let s = t.replace(/\$\$/g, "").replace(/\$/g, "");
+    s = s.replace(/\\lim\s*_\{([^}]*)\}/g, "lim ($1)").replace(/\\(left|right|,|;|!|quad)/g, " ");
+    for (let i = 0; i < 4; i++) s = s.replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1)/($2)").replace(/\\sqrt\{([^{}]*)\}/g, "√($1)");
+    const MAP = { to: "→", infty: "∞", cdot: "·", times: "×", pm: "±", le: "≤", leq: "≤", ge: "≥", geq: "≥", neq: "≠", ne: "≠", pi: "π", alpha: "α", beta: "β", theta: "θ", Delta: "Δ", approx: "≈", Rightarrow: "⇒", rightarrow: "→", in: "∈", cup: "∪", cap: "∩", perp: "⊥", parallel: "∥", angle: "∠", circ: "°" };
+    s = s.replace(/\\([A-Za-z]+)/g, (m, n) => (MAP[n] !== undefined ? MAP[n] : n));
+    s = s.replace(/\^\{([^{}]*)\}/g, "^($1)").replace(/_\{([^{}]*)\}/g, "_($1)").replace(/\s{2,}/g, " ");
+    return s;
+  }
   function inline(node, text, full) {
-    text.split(/(\*\*[^*]+\*\*)/).forEach((part) => {
+    text = unTex(text);
+    text.split(/(\*\*[^*]+\*\*|`[^`]+`|(?<![*\w])\*[^*\s][^*]*\*(?![*\w]))/).forEach((part) => {
       if (/^\*\*[^*]+\*\*$/.test(part)) { const b = document.createElement("strong"); mathText(b, part.slice(2, -2), full); node.append(b); }
+      else if (/^`[^`]+`$/.test(part)) { const c = document.createElement("code"); c.textContent = part.slice(1, -1); node.append(c); }
+      else if (/^\*[^*\s][^*]*\*$/.test(part)) { const e = document.createElement("em"); mathText(e, part.slice(1, -1), full); node.append(e); }
       else if (part) mathText(node, part, full);
     });
   }
@@ -63,6 +77,8 @@
         return;
       }
       if (code) { code.append(document.createTextNode((code.textContent ? "\n" : "") + line)); return; }
+      const hd = /^\s*#{1,6}\s+(.*)$/.exec(line);
+      if (hd) { ul = null; const p = document.createElement("p"); p.className = "ai-h"; const b = document.createElement("strong"); inline(b, hd[1].replace(/\*\*/g, ""), full); p.append(b); box.append(p); return; }
       const m = /^\s*[-*•]\s+(.*)$/.exec(line);
       if (m) {
         if (!ul) { ul = document.createElement("ul"); box.append(ul); }
@@ -93,7 +109,7 @@
     const w = document.createElement("div");
     w.className = "ai-welcome";
     const h = document.createElement("b"); h.textContent = "Xin chào, mình là Hòa Giang AI";
-    const p = document.createElement("p"); p.textContent = "Mình hướng dẫn cách dùng website, tra số liệu điểm danh (chỉ đọc, không sửa dữ liệu), giải toán THPT cơ bản và trả lời kiến thức chung. Số liệu hệ thống luôn kèm phạm vi và quy tắc tính; kiến thức chung được ghi rõ là không phải số liệu của hệ thống. Điểm giáo lý mình chưa tra được.";
+    const p = document.createElement("p"); p.textContent = "Mình hướng dẫn cách dùng website, tra số liệu điểm danh (chỉ đọc, không sửa dữ liệu) và giải đáp về đạo Công giáo, kể cả thánh Phêrô Đoàn Công Quý. Số liệu hệ thống luôn kèm phạm vi và quy tắc tính; phần giải đáp đạo do AI soạn nên có thể sai, bạn hãy đối chiếu hoặc hỏi cha xứ. Điểm giáo lý mình chưa tra được.";
     w.append(h, p);
     log.append(w);
     suggest.hidden = false;
@@ -105,6 +121,7 @@
     bar.className = "ai-actions";
     const tag = (txt, cls) => { const el = document.createElement("small"); el.className = "ai-src " + cls; el.textContent = txt; bar.append(el); };
     if (body.source === "general") tag("Kiến thức chung của AI, không phải số liệu của hệ thống. Có thể sai, hãy kiểm tra lại khi quan trọng.", "general");
+    else if (body.source === "faith") tag("Giải đáp đạo do AI soạn, có thể sai. Hãy đối chiếu Kinh Thánh, Sách Giáo Lý Hội Thánh Công Giáo hoặc hỏi cha xứ.", "general");
     else if (body.source === "math") tag("Máy giải toán nội bộ (không phải AI đoán), có kiểm tra độc lập.", "math");
     else if (body.source === "none") tag("Chế độ kiến thức chung đang tắt.", "general");
     if (Array.isArray(body.tools) && body.tools.length && typeof body.as_of === "string") {
