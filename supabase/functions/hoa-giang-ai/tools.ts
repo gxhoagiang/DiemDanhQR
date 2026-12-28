@@ -85,12 +85,13 @@ async function load(ctx: ToolCtx, from: string, to: string, kind: "Lễ" | "Họ
   const hol = await ctx.ds.holidays();
   const core = Core.create({ today: () => today, holidays: () => hol });
   const allMasses = await ctx.ds.masses(from, to);
-  const masses = allMasses.filter((m) => (!kind || core.kindOf(m) === kind) && core.countable(m));
+  const countableAll = allMasses.filter((m) => core.countable(m)); // đủ mọi lượt trong ngày: ngày hoàn tất xét trên TẤT CẢ lượt, rồi mới lọc loại buổi
+  const masses = countableAll.filter((m) => !kind || core.kindOf(m) === kind);
   const att = masses.length ? await ctx.ds.attendance(masses.map((m) => m.id)) : [];
   const went = new Set(att.map((r) => `${r.mass_id}:${r.student_id}`));
   let students = await ctx.ds.students();
   if (className) students = students.filter((s) => plain(s.class_name) === plain(className));
-  const days = core.groupDays(masses);
+  const days = core.groupDays(countableAll, kind);
   return { core, today, days, closedDays: days.filter((d: { closed: boolean }) => d.closed), openDays: days.filter((d: { closed: boolean }) => !d.closed), went, students, masses, holidayMasses: allMasses.filter((m) => !core.countable(m)).length };
 }
 

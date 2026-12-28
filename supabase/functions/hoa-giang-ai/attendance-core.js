@@ -14,7 +14,7 @@
 (function (root) {
   "use strict";
 
-  const RULE_VERSION = "V26";
+  const RULE_VERSION = "V39";
   const PARTIAL_COUNTS_AS_ATTENDED = true;
 
   // env.today(): chuỗi ngày hôm nay "YYYY-MM-DD" (theo giờ địa phương).
@@ -35,7 +35,9 @@
     }
 
     // Gom các lượt thành các ngày sinh hoạt, ngày mới xếp trên. `closed`: mọi lượt trong ngày đã kết thúc.
-    function groupDays(list) {
+    // `kind` (tùy chọn, "Lễ" | "Học"): chỉ GIỮ các lượt thuộc loại đó để tính có mặt, nhưng `closed` vẫn xét trên TẤT CẢ lượt của ngày
+    // (list phải gồm đủ mọi lượt trong ngày). Ngày không có lượt thuộc loại đó thì không xuất hiện.
+    function groupDays(list, kind = null) {
       const map = new Map();
       list.forEach((m) => {
         if (!map.has(m.mass_date)) map.set(m.mass_date, { date: m.mass_date, masses: [] });
@@ -44,9 +46,10 @@
       const order = (m) => (kindOf(m) === "Lễ" ? 0 : 1);
       return [...map.values()]
         .map((d) => {
-          const masses = d.masses.sort((a, b) => order(a) - order(b) || a.id - b.id);
-          return { date: d.date, masses, closed: masses.every(isClosed) };
+          const all = d.masses.sort((a, b) => order(a) - order(b) || a.id - b.id);
+          return { date: d.date, masses: kind ? all.filter((m) => kindOf(m) === kind) : all, closed: all.every(isClosed) };
         })
+        .filter((d) => d.masses.length)
         .sort((a, b) => b.date.localeCompare(a.date));
     }
 

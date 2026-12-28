@@ -1323,17 +1323,19 @@ async function loadStats() {
   fillClasses($("stats-class"));
   const month = $("month").value;
   const kind = $("stats-kind").value;
-  const allInMonth = masses.filter((m) => m.mass_date.startsWith(month) && (!kind || kindOf(m) === kind));
-  const inMonth = allInMonth.filter(countable); // ngày nghỉ toàn bộ không phải buổi sinh hoạt
+  const allInMonth = masses.filter((m) => m.mass_date.startsWith(month));
+  const inMonthAll = allInMonth.filter(countable); // ngày nghỉ toàn bộ không phải buổi sinh hoạt; đủ mọi lượt để xét ngày hoàn tất
+  const inMonth = inMonthAll.filter((m) => !kind || kindOf(m) === kind);
   const holidayDays = new Set(allInMonth.filter((m) => !countable(m)).map((m) => m.mass_date)).size;
-  const started = inMonth.filter((m) => m.mass_date <= today()); // buổi sắp tới không tính
+  const startedAll = inMonthAll.filter((m) => m.mass_date <= today()); // buổi sắp tới không tính
+  const started = startedAll.filter((m) => !kind || kindOf(m) === kind);
   const rows = started.length
     ? await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", started.map((m) => m.id)))
     : [];
   if (run_ !== statsRun) return; // đã đổi lựa chọn trong lúc chờ
 
   // Một ngày = một buổi: gom các lượt điểm danh cùng ngày (xem groupDays)
-  const days = groupDays(started);
+  const days = groupDays(startedAll, kind || null); // ngày hoàn tất xét trên mọi lượt, rồi mới lọc loại buổi
   const went = new Set(rows.map((r) => r.mass_id + ":" + r.student_id));
   const name = $("stats-class").value;
   stats = students
@@ -1368,7 +1370,7 @@ async function loadStreak(run_ = statsRun) {
   const kind = $("stats-kind").value;
   const name = $("stats-class").value;
   // Một ngày = một buổi; chỉ xét ngày đã hoàn tất (mọi lượt trong ngày đã kết thúc)
-  const recent = groupDays(masses.filter((m) => m.mass_date <= today() && countable(m) && (!kind || kindOf(m) === kind))).filter((d) => d.closed).slice(0, limit);
+  const recent = groupDays(masses.filter((m) => m.mass_date <= today() && countable(m)), kind || null).filter((d) => d.closed).slice(0, limit);
   const box = $("streak-box");
   if (recent.length < n) { box.hidden = true; return; }
   const rows = await fetchAll(() => db.from("attendance").select("student_id, mass_id").in("mass_id", recent.flatMap((d) => d.masses.map((m) => m.id))));
@@ -1653,7 +1655,26 @@ const BACKUP_PARTS = {
   full: "sao-luu-day-du", students: "sao-luu-hoc-sinh", attendance: "sao-luu-diem-danh", grades: "sao-luu-diem-giao-ly",
 };
 const BACKUP_VERSION = "3";   // 3: thêm CauHinh, phiên bản schema, dấu HOAN_TAT, không cắt lịch sử (vẫn đọc được bản 2)
-const SCHEMA_VERSION = "nang_cap_6";
+// SCHEMA_LEVEL = số thứ tự migration (nang_cap_N.sql) MỚI NHẤT mà mã nguồn này được viết cho. Đây là mức mã nguồn "kỳ vọng",
+// KHÔNG chứng minh database đã chạy tới đó (muốn biết thật phải hỏi database, xem nang_cap_12.sql đề xuất). Khi thêm migration mới: tăng số này.
+const SCHEMA_LEVEL = 11;
+const SCHEMA_VERSION = "nang_cap_" + SCHEMA_LEVEL;
+const schemaLevelOf = (text) => { const m = /^nang_cap_(\d+)$/.exec(clean(text)); return m ? Number(m[1]) : null; }; // "nang_cap" gốc không có số = 1
+
+// Bảng có thể chưa tồn tại (chưa chạy migration): CHỈ lỗi "bảng không tồn tại" mới coi là rỗng; lỗi mạng/quyền/truy vấn phải làm hủy sao lưu
+async function optionalRows(table) {
+  const { data, error } = await db.from(table).select("*");
+  if (!error) return data;
+  if (error.code === "42P01" || error.code === "PGRST205" || error.code === "PGRST200") return [];
+  throw new Error(`Không đọc được bảng ${table}: ${error.message}`);
+}
+
+// Đối chiếu số dòng đã tải với số dòng database báo (chống thiếu dòng do lỗi giữa chừng)
+async function assertCount(table, got) {
+  const { count, error } = await db.from(table).select("*", { count: "exact", head: true });
+  if (error) throw new Error(`Không đếm được bảng ${table}: ${error.message}`);
+  if (count !== got) throw new Error(`Bảng ${table}: database có ${count} dòng nhưng chỉ tải được ${got}. Hãy thử lại`);
+}
 
 // Phần điểm giáo lý của bản sao lưu: danh sách bảng + từng ô điểm (theo mã HS, số cột 1-36)
 async function gradeBackupSheets() {
@@ -1679,12 +1700,15 @@ async function exportBackup(part, quiet = false) {
   const book = XLSX.utils.book_new();
   const counts = [];
   const add = (name, rows) => { XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name); counts.push([name, rows.length - 1]); };
+  await assertCount("students", students.length);
   const byS = new Map(students.map((s) => [s.id, s]));
   const byM = new Map(masses.map((m) => [m.id, m]));
   add("HocSinh", [["Mã", "Tên thánh", "Họ và tên", "Ngày sinh", "Giới tính", "Lớp", "Đang sinh hoạt", "Ngày vào", "Ngày nghỉ", "Khu", "Ngày sinh (ghi chú)", "Thẻ QR"],
     ...students.map((s) => [s.code, s.saint_name, s.full_name, s.birth_date ?? "", s.gender, s.class_name, yes(s.active), s.start_date ?? "", s.end_date ?? "", s.area ?? "", s.birth_text ?? "", s.qr_enabled === false ? "Tắt" : "Bật"])]);
   if (want("attendance")) {
     const att = await fetchAll(() => db.from("attendance").select("mass_id, student_id, scanned_at, scanned_by, note"));
+    await assertCount("attendance", att.length);
+    await assertCount("masses", masses.length);
     add("Buoi", [["Ngày", "Tên buổi", "Loại", "Kết thúc lúc"],
       ...masses.map((m) => [m.mass_date, m.title, kindOf(m), m.closed_at ?? ""])]);
     add("DiemDanh", [["Mã HS", "Ngày", "Tên buổi", "Giờ quét", "Người quét", "Ghi chú"],
@@ -1713,7 +1737,7 @@ async function exportBackup(part, quiet = false) {
       ...log.map((r) => [r.at, r.email, r.action, r.table_name, r.row_id, JSON.stringify(r.detail)])]);
   }
   if (part === "full") { // cấu hình hệ thống (chỉ để lưu giữ; phục hồi KHÔNG tự đặt lại cấu hình, Admin tự bật lại nếu cần)
-    const settings = await run(db.from("app_settings").select("*")).catch(() => []); // bảng chưa có thì coi như không có cấu hình
+    const settings = await optionalRows("app_settings"); // chỉ bảng chưa tạo mới được coi là rỗng; mọi lỗi khác hủy sao lưu
     add("CauHinh", [["Khóa", "Giá trị"], ...settings.map((x) => [x.key, x.value])]);
   }
   // Sheet kiểm tra toàn vẹn: số dòng từng sheet, phiên bản, và dấu HOAN_TAT ở dòng cuối (file dang dở sẽ không có dấu này)
@@ -1789,6 +1813,8 @@ $("restore-file").addEventListener("change", async (e) => {
       const bad = [];
       const field = (k) => clean((info.find((r) => clean(r[0]) === k) || [])[1]);
       const ver = Number(field("Phiên bản sao lưu"));
+      const fileLevel = schemaLevelOf(field("Phiên bản schema"));
+      if (fileLevel !== null && fileLevel > SCHEMA_LEVEL) throw new Error(`File sao lưu theo schema nang_cap_${fileLevel} mới hơn web này (nang_cap_${SCHEMA_LEVEL}). Hãy cập nhật web trước.`);
       if (ver > Number(BACKUP_VERSION)) throw new Error(`File sao lưu phiên bản ${ver} mới hơn web này (${BACKUP_VERSION}). Hãy cập nhật web trước.`);
       if (ver >= 3 && field("Trạng thái") !== "HOAN_TAT") throw new Error("File sao lưu chưa hoàn tất hoặc bị cắt (thiếu dấu HOAN_TAT), KHÔNG phục hồi");
       info.forEach(([k, v]) => {
