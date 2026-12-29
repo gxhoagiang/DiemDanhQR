@@ -1485,7 +1485,19 @@ async function loadStats() {
   const sessionText = `${days.length} buổi sinh hoạt đã diễn ra trong tháng` + (started.length > days.length ? ` (${started.length} lượt điểm danh)` : "");
   $("stats-summary").textContent = (days.length || upcoming ? `${sessionText}${upcoming ? ` (${upcoming} buổi sắp tới chưa tính)` : ""}, ${stats.length} em. Vắng nhiều xếp trên.` : "Không có buổi sinh hoạt trong tháng này.") +
     (holidayDays ? ` ${holidayDays} ngày rơi vào ngày nghỉ toàn bộ, không tính.` : "");
-  $("stats-list").replaceChildren(...stats.map(({ s, went, absent, required, attended, partial, rate }) => {
+  statsPage = 0; // đổi tháng/lớp/loại buổi thì về trang đầu
+  renderStatsPage();
+  await loadStreak(run_);
+}
+
+// Danh sách thống kê: 25 em/trang cho gọn (tính toán vẫn trên toàn bộ danh sách `stats`)
+const STATS_PAGE = 25;
+let statsPage = 0;
+function renderStatsPage() {
+  const pages = Math.max(1, Math.ceil(stats.length / STATS_PAGE));
+  statsPage = Math.min(Math.max(0, statsPage), pages - 1);
+  const slice = stats.slice(statsPage * STATS_PAGE, (statsPage + 1) * STATS_PAGE);
+  $("stats-list").replaceChildren(...slice.map(({ s, went, absent, required, attended, partial, rate }) => {
     const li = el("li");
     const info = el("span", fullName(s));
     info.append(el("small", `${s.code} · ${s.class_name} · ` + (rate === null ? "Không có buổi sinh hoạt" : `Chuyên cần ${rate}% (${attended}/${required})`)));
@@ -1494,8 +1506,13 @@ async function loadStats() {
     li.append(el("b", `Vắng ${absent}`, "tag absent"));
     return li;
   }));
-  await loadStreak(run_);
+  $("stats-pager").hidden = stats.length <= STATS_PAGE;
+  $("stats-page").textContent = `Trang ${statsPage + 1} / ${pages}`;
+  $("stats-prev").disabled = statsPage === 0;
+  $("stats-next").disabled = statsPage >= pages - 1;
 }
+$("stats-prev").addEventListener("click", () => { statsPage--; renderStatsPage(); $("stats-list").scrollIntoView({ block: "start" }); });
+$("stats-next").addEventListener("click", () => { statsPage++; renderStatsPage(); $("stats-list").scrollIntoView({ block: "start" }); });
 
 // Em vắng liên tiếp N buổi gần nhất (theo lớp và loại buổi đang chọn)
 async function loadStreak(run_ = statsRun) {
