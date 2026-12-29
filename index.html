@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=37">
+  <link rel="stylesheet" href="style.css?v=43">
 </head>
 <body>
   <div id="popup" role="status" aria-live="polite"></div>
@@ -234,21 +234,21 @@
           <button id="save-btn">Thêm và tạo mã</button>
           <button id="cancel-edit" type="button" class="ghost" hidden>Hủy sửa</button>
         </form>
-        <div class="card">
-          <h2>Nhập từ file Excel</h2>
-          <button id="template-btn" type="button" class="ghost">Tải file mẫu</button>
-          <p class="muted">Chỉ <b>Họ tên</b> là bắt buộc; Tên thánh, ngày sinh, giới tính, lớp, khu để trống được, bổ sung sau. Chọn được <b>nhiều file cùng lúc</b> (giữ Ctrl khi bấm). Em đã có trên hệ thống chỉ được điền thêm chỗ còn trống, không bị ghi đè.</p>
-          <label>Lớp mặc định (dùng khi file không ghi lớp) <input id="import-default-class" placeholder="Để trống: tự đoán từ tên file/tiêu đề" maxlength="40"></label>
+        <details class="card need-edit">
+          <summary>+ Nhập học sinh từ Excel (nhiều file)</summary>
+          <p class="muted">Chỉ <b>Họ tên</b> là bắt buộc, các cột khác bổ sung sau. Giữ Ctrl để chọn nhiều file. Em đã có trên hệ thống chỉ được điền chỗ trống, không bị ghi đè.</p>
+          <div class="btn-row"><button id="template-btn" type="button" class="ghost">Tải file mẫu</button></div>
+          <label>Lớp mặc định (khi file không ghi lớp) <input id="import-default-class" placeholder="Để trống: tự đoán từ tên file/tiêu đề" maxlength="40"></label>
           <label>Chọn các file Excel <input id="excel-file" type="file" accept=".xlsx,.xls,.csv" multiple></label>
           <ul id="import-errors" class="rows"></ul>
-        </div>
-        <div class="card need-edit">
-          <h2>Nhập điểm danh từ file Excel</h2>
-          <p class="muted">Dùng khi đã có bảng điểm danh. Bảng cần cột <b>Họ và tên</b> (thêm cột <b>Lớp</b> nếu có em trùng tên) và các cột ngày dạng <b>06/12 TL</b>, <b>06/12 GL</b> (TL = Thánh lễ, GL = Giáo lý). Ô có mặt ghi <b>C</b>; ô trống, P, KP = không tạo điểm danh. Học sinh phải có sẵn trên hệ thống. Web chỉ thêm, không xóa hay ghi đè.</p>
+        </details>
+        <details class="card need-edit">
+          <summary>+ Nhập điểm danh từ Excel</summary>
+          <p class="muted">Cột <b>Họ và tên</b> và các cột ngày dạng <b>06/12 TL</b>, <b>06/12 GL</b>. Ô có mặt ghi <b>C</b>; ô trống, P, KP không tạo điểm danh. Chỉ thêm, không xóa hay ghi đè.</p>
           <label>Năm của các cột ngày <input id="att-year" type="number" min="2000" max="2100" value="2026"></label>
           <label>Chọn các file Excel điểm danh <input id="att-excel-file" type="file" accept=".xlsx,.xls,.csv" multiple></label>
           <ul id="att-import-report" class="rows"></ul>
-        </div>
+        </details>
         <details class="card need-edit">
           <summary>+ Nhập nhiều em từ Excel</summary>
           <p class="muted">Trong Excel xếp các cột: <b>Tên thánh, Họ và tên, Ngày sinh (ngày/tháng/năm), Giới tính (Nam/Nữ), Lớp</b> (chỉ Họ và tên là bắt buộc, các cột khác để trống được). Bôi đen các dòng (không lấy dòng tiêu đề), Ctrl+C rồi dán vào ô dưới.</p>
@@ -280,14 +280,14 @@
             <label>Số dòng <select id="st-size"><option>25</option><option>50</option><option>100</option><option value="0">Tất cả</option></select></label>
           </div>
           <p id="st-info" class="muted" aria-live="polite"></p>
-          <div class="need-edit">
-            <label>In thẻ theo lớp
-              <select id="print-class"></select>
-            </label>
-            <button id="print-class-btn" class="ghost">In thẻ cả lớp đã chọn</button>
+          <div class="need-edit tbl-tools print-tools">
+            <label>In thẻ theo lớp <select id="print-class"></select></label>
+            <div class="btn-row">
+              <button id="print-class-btn" class="ghost">In thẻ cả lớp đã chọn</button>
+              <button id="print-all" class="ghost">In thẻ các em đang hiện</button>
+              <button id="export-students" class="ghost">Xuất Excel danh sách</button>
+            </div>
           </div>
-          <button id="print-all" class="ghost need-edit">In thẻ các em đang hiện</button>
-          <button id="export-students" class="ghost need-edit">Xuất Excel danh sách học sinh</button>
           <ul id="student-list" class="rows"></ul>
           <div id="st-pager" class="pager" hidden>
             <button id="st-prev" type="button" class="ghost">Trang trước</button>
@@ -380,39 +380,51 @@
       </section>
 
       <section id="tab-stats" class="card" hidden>
-        <label>Tháng <input id="month" type="month"></label>
-        <label>Lớp <select id="stats-class"></select></label>
-        <label>Loại buổi
-          <select id="stats-kind">
-            <option value="">Cả Thánh lễ và Giáo lý</option>
-            <option value="Lễ">Chỉ Thánh lễ (TL)</option>
-            <option value="Học">Chỉ Giáo lý (GL)</option>
-          </select>
-        </label>
+        <div class="filters">
+          <label>Tháng <input id="month" type="month"></label>
+          <label>Lớp <select id="stats-class"></select></label>
+          <label>Loại buổi
+            <select id="stats-kind">
+              <option value="">Cả Thánh lễ và Giáo lý</option>
+              <option value="Lễ">Chỉ Thánh lễ (TL)</option>
+              <option value="Học">Chỉ Giáo lý (GL)</option>
+            </select>
+          </label>
+          <label>Cảnh báo vắng liên tiếp (buổi) <input id="streak-n" type="number" min="2" max="10" value="3"></label>
+        </div>
         <div id="streak-box" hidden>
           <h2>⚠ Cần quan tâm</h2>
           <p id="streak-text" class="muted"></p>
           <ul id="streak-list" class="rows"></ul>
         </div>
-        <label>Cảnh báo khi vắng liên tiếp từ <input id="streak-n" type="number" min="2" max="10" value="3"> buổi</label>
         <p id="stats-summary" class="muted"></p>
-        <p class="muted">Quy tắc tính: một ngày sinh hoạt là một buổi, dù có nhiều lượt điểm danh (Thánh lễ, Giáo lý...). Chỉ tính vắng khi em vắng tất cả các lượt của ngày đã kết thúc. Có mặt một phần (có lượt này, vắng lượt kia) vẫn tính là đã dự buổi và không bị tính vắng.</p>
-        <h2 class="gap">Báo cáo theo mẫu bản thông báo</h2>
-        <p class="muted">Theo tháng và lớp đang chọn ở trên (chọn "Tất cả các lớp" thì mỗi lớp một trang/một sheet). Có mặt ghi ✓, vắng ghi X.</p>
-        <button id="report-excel" class="ghost need-edit">Xuất Excel báo cáo tháng</button>
-        <button id="report-print" class="ghost">In báo cáo A4</button>
-        <h2 class="gap">Khác</h2>
-        <button id="export-stats" class="ghost need-edit">Xuất Excel thống kê</button>
-        <button id="backup" class="ghost need-edit">Sao lưu toàn bộ lượt điểm danh (CSV)</button>
-        <label class="need-edit">Nhóm dữ liệu sao lưu
-          <select id="backup-part">
-            <option value="full">Đầy đủ (tất cả)</option>
-            <option value="students">Chỉ danh sách học sinh</option>
-            <option value="attendance">Học sinh + buổi + điểm danh</option>
-            <option value="grades">Học sinh + điểm giáo lý</option>
-          </select>
-        </label>
-        <button id="backup-full" class="ghost need-edit">Tạo file sao lưu (Excel nhiều sheet)</button>
+        <details class="note">
+          <summary>Cách tính chuyên cần</summary>
+          <p class="muted">Một ngày sinh hoạt là một buổi, dù có nhiều lượt điểm danh (Thánh lễ, Giáo lý...). Chỉ tính vắng khi em vắng tất cả các lượt của ngày đã kết thúc. Có mặt một phần (có lượt này, vắng lượt kia) vẫn tính là đã dự buổi và không bị tính vắng.</p>
+        </details>
+        <details class="note">
+          <summary>Xuất báo cáo và sao lưu</summary>
+          <h2 class="gap">Báo cáo theo mẫu bản thông báo</h2>
+          <p class="muted">Theo tháng và lớp đang chọn ở trên ("Tất cả các lớp" thì mỗi lớp một trang/sheet). Có mặt ghi ✓, vắng ghi X.</p>
+          <div class="btn-row">
+            <button id="report-excel" class="ghost need-edit">Xuất Excel báo cáo tháng</button>
+            <button id="report-print" class="ghost">In báo cáo A4</button>
+            <button id="export-stats" class="ghost need-edit">Xuất Excel thống kê</button>
+          </div>
+          <h2 class="gap">Sao lưu</h2>
+          <label class="need-edit">Nhóm dữ liệu sao lưu
+            <select id="backup-part">
+              <option value="full">Đầy đủ (tất cả)</option>
+              <option value="students">Chỉ danh sách học sinh</option>
+              <option value="attendance">Học sinh + buổi + điểm danh</option>
+              <option value="grades">Học sinh + điểm giáo lý</option>
+            </select>
+          </label>
+          <div class="btn-row">
+            <button id="backup-full" class="ghost need-edit">Tạo file sao lưu (Excel nhiều sheet)</button>
+            <button id="backup" class="ghost need-edit">Sao lưu điểm danh (CSV)</button>
+          </div>
+        </details>
         <ul id="stats-list" class="rows"></ul>
       </section>
     </main>
@@ -527,7 +539,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
   <script src="supabase/functions/hoa-giang-ai/attendance-core.js?v=40"></script>
-  <script src="app.js?v=42"></script>
+  <script src="app.js?v=43"></script>
   <script src="ai.js?v=37"></script>
 </body>
 </html>

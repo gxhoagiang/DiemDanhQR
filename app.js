@@ -1772,9 +1772,16 @@ async function loadAudit(more = false) {
   $("audit-list").append(...rows.map((r) => {
     const li = el("li");
     const info = el("span", `${ACTIONS[r.action] || r.action} ${TABLES[r.table_name] || r.table_name} ${r.row_id}`);
-    const detail = JSON.stringify(r.detail);
-    info.append(el("small", `${new Date(r.at).toLocaleString("vi-VN")} · ${r.email || "(không rõ)"}`),
-      el("small", detail.length > 140 ? detail.slice(0, 140) + "…" : detail));
+    info.append(el("small", `${new Date(r.at).toLocaleString("vi-VN")} · ${r.email || "(không rõ)"}`));
+    // Dữ liệu kỹ thuật (JSON) gập lại, mở ra khi cần kiểm tra; không cắt bớt nên vẫn truy xuất đủ
+    let pretty = "";
+    try { pretty = JSON.stringify(r.detail, null, 2); } catch { pretty = String(r.detail); }
+    if (pretty && pretty !== "null") {
+      const box = el("details", "");
+      box.className = "tech";
+      box.append(el("summary", "Chi tiết kỹ thuật"), el("pre", pretty));
+      info.append(box);
+    }
     li.append(info);
     return li;
   }));

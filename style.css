@@ -859,3 +859,29 @@ body.ai-open .head-buttons #ai-fab { display: inline-flex; }
 .mi-acts b { color: var(--text, #1a2233); font-weight: 600; }
 .mi-acts .cur { text-decoration: underline; text-underline-offset: 3px; }
 
+
+/* ===== 17. V43: gọn hơn, ít chữ hơn (chỉ chỉnh bố cục; không đổi màu nhận diện, không đổi nghiệp vụ) ===== */
+/* Hàng nút: nút vừa chữ, xuống dòng khi hết chỗ (thay cho từng nút kéo dài hết chiều ngang) */
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.btn-row button { width: auto; flex: 0 1 auto; margin: 0; min-height: 40px; padding: 8px 16px; font-size: 15px; }
+@media (max-width: 560px) { .btn-row button { flex: 1 1 100%; } }
+.print-tools { align-items: end; margin-top: 8px; }
+.print-tools .btn-row { margin-top: 0; grid-column: 1 / -1; }
+/* Bộ lọc thống kê: 4 ô trên một hàng (máy tính), 2 ô (tablet), 1 ô (điện thoại) */
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 12px; }
+/* Khối gập: ghi chú, công cụ xuất, nhập Excel, chi tiết kỹ thuật */
+details.note, details.card > summary + * { margin-top: 8px; }
+details.note { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 2px 14px 12px; background: #fafbfd; }
+details.note > summary { margin-top: 10px; font-size: 14px; }
+details.card > summary { margin-top: 0; font-size: 15px; }
+details.card[open] > summary { margin-bottom: 4px; }
+details.tech { margin-top: 4px; }
+details.tech > summary { margin-top: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+details.tech pre { margin: 4px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto; background: #f3f5f9; border-radius: 8px; color: var(--text); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* Danh sách: dòng thoáng vừa phải, rê chuột nhẹ nhàng */
+.rows li { transition: background .12s; }
+.rows li:hover { background: #f7f9fc; }
+/* Chữ phụ nhỏ, màu trung tính; mô tả dài không tranh với tiêu đề */
+.muted { font-size: 13px; line-height: 1.5; }
+section > h2, .card > h2 { font-size: 17px; }
+h2.gap { font-size: 15px; margin-top: 18px; }
