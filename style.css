@@ -885,3 +885,15 @@ details.tech pre { margin: 4px 0 0; padding: 8px 10px; max-height: 180px; overfl
 .muted { font-size: 13px; line-height: 1.5; }
 section > h2, .card > h2 { font-size: 17px; }
 h2.gap { font-size: 15px; margin-top: 18px; }
+
+/* ===== 18. V44: Ngày nghỉ, Điểm giáo lý, Tài khoản ===== */
+.hol-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 8px; }
+.hol-form > label.check, .hol-form > .btn-row { grid-column: 1 / -1; }
+.hol-form > label:nth-of-type(3), .hol-form > label:nth-of-type(4) { grid-column: span 1; }
+@media (max-width: 560px) { .hol-form { grid-template-columns: 1fr; } }
+#grade-actions .filters { align-items: end; }
+#grade-actions .filters > input { margin-top: 0; }
+#grade-actions .filters label { margin-top: 0; }
+#grade-actions .filters > input, #grade-actions .filters label select { margin-top: 6px; }
+h2.sec-top { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+#audit-list li { padding-top: 8px; padding-bottom: 8px; }

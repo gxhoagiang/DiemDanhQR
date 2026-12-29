@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=43">
+  <link rel="stylesheet" href="style.css?v=44">
 </head>
 <body>
   <div id="popup" role="status" aria-live="polite"></div>
@@ -309,30 +309,35 @@
         </details>
         <p id="grade-info" class="muted"></p>
         <div id="grade-actions">
-          <input id="grade-search" type="search" placeholder="Tìm theo tên, mã, SBD">
-          <label>Sắp xếp
-            <select id="grade-sort"><option value="sbd">Theo SBD</option><option value="name">Theo tên</option></select>
-          </label>
-          <label>Hiện
-            <select id="grade-show"><option value="">Tất cả</option><option value="incomplete">Chưa đủ điểm</option><option value="complete">Đã đủ điểm</option></select>
-          </label>
-          <label>Số lẻ của điểm trung bình
-            <select id="grade-dec"><option value="2">2 chữ số</option><option value="1">1 chữ số</option></select>
-          </label>
-          <div class="filters need-admin">
+          <div class="filters">
+            <input id="grade-search" type="search" placeholder="Tìm theo tên, mã, SBD">
+            <label>Sắp xếp
+              <select id="grade-sort"><option value="sbd">Theo SBD</option><option value="name">Theo tên</option></select>
+            </label>
+            <label>Hiện
+              <select id="grade-show"><option value="">Tất cả</option><option value="incomplete">Chưa đủ điểm</option><option value="complete">Đã đủ điểm</option></select>
+            </label>
+            <label>Số lẻ điểm TB
+              <select id="grade-dec"><option value="2">2 chữ số</option><option value="1">1 chữ số</option></select>
+            </label>
+          </div>
+          <div class="btn-row need-admin">
             <button id="grade-sync" class="ghost">Thêm em mới của lớp</button>
             <button id="grade-lock" class="ghost">Khóa bảng điểm</button>
             <button id="grade-history" class="ghost">Lịch sử chỉnh sửa</button>
           </div>
-          <label>Xuất Excel
-            <select id="grade-export-filter"><option value="">Tất cả các em</option><option value="incomplete">Chỉ em chưa đủ điểm</option><option value="complete">Chỉ em đã đủ điểm</option></select>
-          </label>
-          <div class="filters">
-            <button id="grade-export" class="ghost">Xuất bảng điểm lớp này</button>
-            <button id="grade-export-all" class="ghost">Xuất mọi lớp của năm học</button>
-            <button id="grade-template" class="ghost">Tải file mẫu nhập điểm</button>
-          </div>
-          <label>Nhập điểm từ Excel <input id="grade-import-file" type="file" accept=".xlsx"></label>
+          <details class="note">
+            <summary>Xuất và nhập Excel</summary>
+            <label>Phạm vi xuất
+              <select id="grade-export-filter"><option value="">Tất cả các em</option><option value="incomplete">Chỉ em chưa đủ điểm</option><option value="complete">Chỉ em đã đủ điểm</option></select>
+            </label>
+            <div class="btn-row">
+              <button id="grade-export" class="ghost">Xuất bảng điểm lớp này</button>
+              <button id="grade-export-all" class="ghost">Xuất mọi lớp của năm học</button>
+              <button id="grade-template" class="ghost">Tải file mẫu nhập điểm</button>
+            </div>
+            <label>Nhập điểm từ Excel <input id="grade-import-file" type="file" accept=".xlsx"></label>
+          </details>
           <ul id="grade-import-errors" class="rows"></ul>
         </div>
         <p id="grade-save" class="save-state" aria-live="polite">Đã lưu</p>
@@ -344,23 +349,27 @@
       </section>
 
       <section id="tab-holidays" class="card" hidden>
-        <p class="muted">Ngày nghỉ toàn bộ (Tết, nghỉ hè...): không điểm danh, không tạo buổi, không tính vắng, không vào mẫu số chuyên cần. Điểm danh đã có không bao giờ bị tự xóa.</p>
+        <details class="note"><summary>Ngày nghỉ toàn bộ hoạt động thế nào?</summary><p class="muted">Ngày nghỉ (Tết, nghỉ hè...): không điểm danh, không tạo buổi, không tính vắng, không vào mẫu số chuyên cần. Điểm danh đã có không bao giờ bị tự xóa.</p></details>
         <p id="holiday-readonly" class="muted" hidden>Bạn chỉ xem được. Admin có thể cho phép Editor quản lý ngày nghỉ.</p>
         <div id="holiday-setting-box" hidden><label class="check"><input id="holiday-setting" type="checkbox"> Cho phép Editor thêm/sửa/xóa ngày nghỉ</label></div>
-        <div id="holiday-form" hidden>
+        <div id="holiday-form" class="hol-form" hidden>
           <label>Từ ngày <input id="holiday-start" type="date"></label>
           <label>Đến ngày (bỏ trống nếu chỉ nghỉ 1 ngày) <input id="holiday-end" type="date"></label>
           <label>Tên kỳ nghỉ <input id="holiday-title" maxlength="80" placeholder="Ví dụ: Nghỉ Tết"></label>
           <label>Lý do <input id="holiday-reason" maxlength="200" placeholder="Không bắt buộc"></label>
           <label class="check"><input id="holiday-active" type="checkbox" checked> Đang áp dụng</label>
-          <button id="holiday-save">Thêm ngày nghỉ</button>
-          <button id="holiday-delete" class="ghost" hidden>Xóa kỳ nghỉ này</button>
-          <button id="holiday-cancel" class="ghost" hidden>Hủy sửa</button>
+          <div class="btn-row">
+            <button id="holiday-save">Thêm ngày nghỉ</button>
+            <button id="holiday-delete" class="ghost" hidden>Xóa kỳ nghỉ này</button>
+            <button id="holiday-cancel" class="ghost" hidden>Hủy sửa</button>
+          </div>
         </div>
         <h2 class="gap">Danh sách</h2>
-        <label>Tìm <input id="holiday-search" placeholder="Tên hoặc lý do"></label>
-        <label>Trạng thái <select id="holiday-filter"><option value="all">Tất cả</option><option value="on">Đang áp dụng</option><option value="off">Đã tắt</option></select></label>
-        <label>Năm <select id="holiday-year"></select></label>
+        <div class="filters">
+          <label>Tìm <input id="holiday-search" placeholder="Tên hoặc lý do"></label>
+          <label>Trạng thái <select id="holiday-filter"><option value="all">Tất cả</option><option value="on">Đang áp dụng</option><option value="off">Đã tắt</option></select></label>
+          <label>Năm <select id="holiday-year"></select></label>
+        </div>
         <ul id="holiday-list" class="rows"></ul>
         <h2 class="gap">Lịch cả năm</h2>
         <p class="muted">Ô đỏ = ngày nghỉ toàn bộ.</p>
@@ -368,13 +377,15 @@
       </section>
 
       <section id="tab-accounts" class="card" hidden>
-        <p class="muted">Tạo tài khoản mới ở Supabase (Authentication → Users → Add user), rồi quay lại đây chọn quyền.</p>
+        <h2>Tài khoản và phân quyền</h2>
+        <p class="muted">Tạo tài khoản ở Supabase (Authentication → Users → Add user), rồi chọn quyền tại đây.</p>
         <ul id="account-list" class="rows"></ul>
-        <h2 class="gap">Phục hồi từ file sao lưu</h2>
-        <p class="muted">Chọn file sao lưu (.xlsx) do web tạo. Web kiểm tra file có đủ dòng không, hỏi xác nhận, rồi chỉ <b>thêm</b> những gì còn thiếu (học sinh theo mã, buổi theo ngày và tên, điểm danh, điểm giáo lý), không xóa và không ghi đè dữ liệu đang có. Cuối cùng hiện báo cáo kết quả.</p>
+        <h2 class="gap sec-top">Phục hồi từ file sao lưu</h2>
+        <p class="muted">Chỉ <b>thêm</b> dữ liệu còn thiếu, không xóa và không ghi đè dữ liệu đang có.</p>
+        <details class="note"><summary>Phục hồi hoạt động thế nào?</summary><p class="muted">Chọn file sao lưu (.xlsx) do web tạo. Web kiểm tra file có đủ dòng không, hỏi xác nhận, rồi thêm những gì còn thiếu (học sinh theo mã, buổi theo ngày và tên, điểm danh, điểm giáo lý). Cuối cùng hiện báo cáo kết quả.</p></details>
         <label>Chọn file sao lưu <input id="restore-file" type="file" accept=".xlsx"></label>
-        <h2 class="gap">Nhật ký thao tác</h2>
-        <p class="muted">Do database tự ghi, không sửa hay xóa được từ web. Mới nhất xếp trên.</p>
+        <h2 class="gap sec-top">Nhật ký thao tác</h2>
+        <p class="muted">Database tự ghi, không sửa hay xóa được từ web. Mới nhất ở trên.</p>
         <ul id="audit-list" class="rows"></ul>
         <button id="audit-more" class="ghost" hidden>Xem thêm</button>
       </section>
@@ -539,7 +550,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
   <script src="supabase/functions/hoa-giang-ai/attendance-core.js?v=40"></script>
-  <script src="app.js?v=43"></script>
+  <script src="app.js?v=44"></script>
   <script src="ai.js?v=37"></script>
 </body>
 </html>
