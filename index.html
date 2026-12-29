@@ -242,6 +242,13 @@
           <label>Chọn các file Excel <input id="excel-file" type="file" accept=".xlsx,.xls,.csv" multiple></label>
           <ul id="import-errors" class="rows"></ul>
         </div>
+        <div class="card need-edit">
+          <h2>Nhập điểm danh từ file Excel</h2>
+          <p class="muted">Dùng khi đã có bảng điểm danh. Bảng cần cột <b>Họ và tên</b> (thêm cột <b>Lớp</b> nếu có em trùng tên) và các cột ngày dạng <b>06/12 TL</b>, <b>06/12 GL</b> (TL = Thánh lễ, GL = Giáo lý). Ô có mặt ghi <b>C</b>; ô trống, P, KP = không tạo điểm danh. Học sinh phải có sẵn trên hệ thống. Web chỉ thêm, không xóa hay ghi đè.</p>
+          <label>Năm của các cột ngày <input id="att-year" type="number" min="2000" max="2100" value="2026"></label>
+          <label>Chọn các file Excel điểm danh <input id="att-excel-file" type="file" accept=".xlsx,.xls,.csv" multiple></label>
+          <ul id="att-import-report" class="rows"></ul>
+        </div>
         <details class="card need-edit">
           <summary>+ Nhập nhiều em từ Excel</summary>
           <p class="muted">Trong Excel xếp các cột: <b>Tên thánh, Họ và tên, Ngày sinh (ngày/tháng/năm), Giới tính (Nam/Nữ), Lớp</b> (chỉ Họ và tên là bắt buộc, các cột khác để trống được). Bôi đen các dòng (không lấy dòng tiêu đề), Ctrl+C rồi dán vào ô dưới.</p>
@@ -520,7 +527,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
   <script src="supabase/functions/hoa-giang-ai/attendance-core.js?v=40"></script>
-  <script src="app.js?v=40"></script>
+  <script src="app.js?v=41"></script>
   <script src="ai.js?v=37"></script>
 </body>
 </html>

@@ -1096,6 +1096,131 @@ $("excel-file").addEventListener("change", async (e) => {
   }
 });
 
+// ===== Nhập ĐIỂM DANH từ file Excel (theo tên học sinh) =====
+// Mẫu: dòng tiêu đề có cột "Họ và tên" (cột "Lớp" nếu có) và các cột ngày dạng "06/12 TL", "06/12 GL" (TL = Thánh lễ, GL = Giáo lý).
+// Ô có mặt ghi C (hoặc Có, ✓, 1). Ô khác (trống, P, KP...) = KHÔNG tạo điểm danh. Web chỉ THÊM, không xóa, không ghi đè.
+const PRESENT_MARKS = new Set(["c", "co", "1", "✓", "✔", "v"]);
+
+function readAttendanceSheet(rows, fileName, sheetName, year) {
+  for (let r = 0; r < Math.min(rows.length, 15); r++) {
+    const cells = (rows[r] || []).map((c) => plain(clean(c)).replace(/\s+/g, " "));
+    const nameCol = cells.findIndex((c) => c === "ho va ten" || c === "ho ten");
+    if (nameCol < 0) continue;
+    const classCol = cells.findIndex((c) => c === "lop");
+    const dateCols = [];
+    cells.forEach((c, i) => {
+      const m = /^(\d{1,2})[/.-](\d{1,2})\s*(tl|gl)$/.exec(c) || /^(tl|gl)\s*(\d{1,2})[/.-](\d{1,2})$/.exec(c);
+      if (!m) return;
+      const parts = /^(tl|gl)/.test(c) ? [m[2], m[3], m[1]] : [m[1], m[2], m[3]];
+      const iso = toDate(`${parts[0]}/${parts[1]}/${year}`, true);
+      if (iso) dateCols.push({ col: i, date: iso, kind: parts[2] === "tl" ? "Lễ" : "Học" });
+    });
+    if (!dateCols.length) continue;
+    const fallbackClass = guessClass([sheetName, fileName.replace(/\.[^.]+$/, "")]);
+    const out = [];
+    let notRecorded = 0;
+    rows.slice(r + 1).forEach((row) => {
+      const name = clean(row[nameCol]);
+      if (!name || /^\d+$/.test(name)) return;
+      const cls = classCol >= 0 ? clean(row[classCol]) : "";
+      dateCols.forEach(({ col, date, kind }) => {
+        const v = plain(clean(row[col]));
+        if (!v) return;
+        if (PRESENT_MARKS.has(v)) out.push({ name, className: cls || fallbackClass, date, kind });
+        else notRecorded++; // P, KP...: không có chỗ lưu "vắng có phép", chỉ không tạo điểm danh
+      });
+    });
+    return { rows: out, notRecorded, dateCols };
+  }
+  return null;
+}
+
+$("att-excel-file").addEventListener("change", async (e) => {
+  const input = e.target;
+  const files = [...input.files];
+  if (!files.length) return;
+  const list = $("att-import-report");
+  list.replaceChildren();
+  input.disabled = true;
+  try {
+    const year = Number($("att-year").value) || new Date().getFullYear();
+    await loadStudents(); await loadMasses(massId());
+    if (!(await ensureHolidays())) throw new Error("Chưa tải được danh sách ngày nghỉ");
+    const lines = [], items = [];
+    let notRecorded = 0;
+    for (const file of files) {
+      try {
+        const book = XLSX.read(await file.arrayBuffer(), { raw: true });
+        let found = 0;
+        for (const sheetName of book.SheetNames) {
+          const rows = XLSX.utils.sheet_to_json(book.Sheets[sheetName], { header: 1, blankrows: true, raw: true });
+          const result = readAttendanceSheet(rows, file.name, sheetName, year);
+          if (!result) continue;
+          found++; items.push(...result.rows); notRecorded += result.notRecorded;
+          lines.push(`${file.name} / ${sheetName}: ${result.rows.length} lượt có mặt, ${result.dateCols.length} cột ngày`);
+        }
+        if (!found) lines.push(`${file.name}: KHÔNG thấy cột "Họ và tên" cùng các cột ngày dạng "06/12 TL"`);
+      } catch (error) { lines.push(`${file.name}: KHÔNG đọc được (${error.message})`); }
+    }
+    // Khớp học sinh theo tên (và lớp nếu file có ghi)
+    const warn = { none: new Set(), many: new Set(), ineligible: 0, otherClass: 0, holiday: new Set(), future: new Set() };
+    const plan = new Map(); // "ngày|loại" -> Set studentId
+    for (const it of items) {
+      if (it.date > today()) { warn.future.add(showDate(it.date)); continue; }
+      if (holidayOn(it.date)) { warn.holiday.add(showDate(it.date)); continue; }
+      const byName = students.filter((s) => plain(s.full_name) === plain(it.name));
+      let hits = byName.filter((s) => !it.className || same(s.class_name) === same(it.className) || s.class_name === NO_CLASS);
+      if (!hits.length && byName.length === 1) { hits = byName; warn.otherClass++; } // tên duy nhất trên hệ thống nhưng lớp khác tên file: vẫn nhận
+      if (!hits.length) { warn.none.add(`${it.name}${it.className ? " (" + it.className + ")" : ""}`); continue; }
+      if (hits.length > 1) { warn.many.add(it.name); continue; }
+      if (!isEligible(hits[0], { mass_date: it.date })) { warn.ineligible++; continue; }
+      const key = it.date + "|" + it.kind;
+      if (!plan.has(key)) plan.set(key, new Set());
+      plan.get(key).add(hits[0].id);
+    }
+    // Buổi có sẵn thì dùng, chưa có thì sẽ tạo
+    const newMasses = [], target = new Map();
+    for (const key of plan.keys()) {
+      const [date, kind] = key.split("|");
+      const have = masses.filter((m) => m.mass_date === date && kindOf(m) === kind).sort((a, b) => a.id - b.id)[0];
+      if (have) target.set(key, have.id); else newMasses.push({ mass_date: date, title: kind === "Lễ" ? "Thánh lễ" : "Giáo lý", kind });
+    }
+    const existing = new Set();
+    const ids = [...target.values()];
+    if (ids.length) (await fetchAll(() => db.from("attendance").select("mass_id, student_id").in("mass_id", ids))).forEach((r) => existing.add(r.mass_id + ":" + r.student_id));
+    let toAdd = 0, already = 0;
+    for (const [key, set] of plan) set.forEach((sid) => { if (target.has(key) && existing.has(target.get(key) + ":" + sid)) already++; else toAdd++; });
+    lines.push(`Tổng: ${items.length} lượt có mặt trong file → ghi mới ${toAdd}, đã có sẵn ${already}, tạo thêm ${newMasses.length} buổi.`);
+    if (notRecorded) lines.push(`ℹ ${notRecorded} ô vắng/có phép (P, KP...) không tạo điểm danh (hệ thống chỉ lưu em có mặt).`);
+    if (warn.none.size) lines.push(`⚠ ${warn.none.size} tên KHÔNG thấy trên hệ thống (nhập học sinh trước): ${[...warn.none].slice(0, 12).join("; ")}`);
+    if (warn.many.size) lines.push(`⚠ ${warn.many.size} tên trùng nhiều em, bỏ qua: ${[...warn.many].slice(0, 12).join("; ")}`);
+    if (warn.otherClass) lines.push(`ℹ ${warn.otherClass} lượt khớp theo tên duy nhất dù tên lớp trong file khác lớp trên hệ thống`);
+    if (warn.ineligible) lines.push(`⚠ ${warn.ineligible} lượt bỏ qua vì em chưa vào/đã nghỉ sinh hoạt ở ngày đó`);
+    if (warn.holiday.size) lines.push(`⚠ Ngày nghỉ toàn bộ, bỏ qua: ${[...warn.holiday].join(", ")}`);
+    if (warn.future.size) lines.push(`⚠ Ngày chưa diễn ra, bỏ qua: ${[...warn.future].join(", ")}`);
+    list.replaceChildren(...lines.map((text) => el("li", text)));
+    if (!toAdd) return popup("Không có điểm danh mới để ghi", "orange");
+    if (!confirm(`Ghi ${toAdd} lượt điểm danh (${already} lượt đã có, bỏ qua)?\nTạo thêm ${newMasses.length} buổi: ${newMasses.map((m) => showDate(m.mass_date) + " " + m.title).join(", ") || "không"}.\nChỉ THÊM, không xóa hay ghi đè. Xem chi tiết ngay dưới nút chọn file. Tiếp tục?`)) return;
+
+    if (newMasses.length) {
+      const made = await run(db.from("masses").insert(newMasses).select());
+      made.forEach((m) => target.set(m.mass_date + "|" + kindOf(m), m.id));
+    }
+    const by = scannerName() || "Nhập từ Excel";
+    const rows = [];
+    for (const [key, set] of plan) set.forEach((sid) => { const mid = target.get(key); if (!existing.has(mid + ":" + sid)) rows.push({ mass_id: mid, student_id: sid, scanned_by: by, note: "Nhập từ file Excel" }); });
+    for (let i = 0; i < rows.length; i += 200) await run(db.from("attendance").insert(rows.slice(i, i + 200)));
+    await loadMasses(massId());
+    renderAttendance();
+    popup(`Đã ghi ${rows.length} lượt điểm danh`, "green");
+  } catch (error) {
+    popup("Không nhập được điểm danh: " + error.message, "red");
+  } finally {
+    input.value = "";
+    input.disabled = false;
+  }
+});
+
 // ===== Nhập lịch cả năm từ Excel: Ngày | Tên buổi | Loại =====
 const SCHEDULE_HEADERS = ["Ngày", "Tên buổi", "Loại"];
 const KIND_WORDS = { le: "Lễ", tl: "Lễ", "thanh le": "Lễ", hoc: "Học", gl: "Học", "giao ly": "Học" };
