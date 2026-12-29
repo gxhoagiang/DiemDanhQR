@@ -1165,6 +1165,7 @@ $("att-excel-file").addEventListener("change", async (e) => {
     // Khớp học sinh theo tên (và lớp nếu file có ghi)
     const warn = { none: new Set(), many: new Set(), ineligible: 0, otherClass: 0, holiday: new Set(), future: new Set() };
     const plan = new Map(); // "ngày|loại" -> Set studentId
+    const moveStart = new Map(); // studentId -> ngày sớm nhất có điểm danh trong file (em có ngày vào muộn hơn)
     for (const it of items) {
       if (it.date > today()) { warn.future.add(showDate(it.date)); continue; }
       if (holidayOn(it.date)) { warn.holiday.add(showDate(it.date)); continue; }
@@ -1173,7 +1174,13 @@ $("att-excel-file").addEventListener("change", async (e) => {
       if (!hits.length && byName.length === 1) { hits = byName; warn.otherClass++; } // tên duy nhất trên hệ thống nhưng lớp khác tên file: vẫn nhận
       if (!hits.length) { warn.none.add(`${it.name}${it.className ? " (" + it.className + ")" : ""}`); continue; }
       if (hits.length > 1) { warn.many.add(it.name); continue; }
-      if (!isEligible(hits[0], { mass_date: it.date })) { warn.ineligible++; continue; }
+      if (!isEligible(hits[0], { mass_date: it.date })) {
+        // Chỉ vướng "ngày vào sinh hoạt" (hay gặp với em mới nhập, ngày vào = ngày nhập): đề xuất lùi ngày vào; ngưng/nghỉ thì bỏ qua
+        if (isEligible({ ...hits[0], start_date: null }, { mass_date: it.date })) {
+          const old = moveStart.get(hits[0].id);
+          if (!old || it.date < old) moveStart.set(hits[0].id, it.date);
+        } else { warn.ineligible++; continue; }
+      }
       const key = it.date + "|" + it.kind;
       if (!plan.has(key)) plan.set(key, new Set());
       plan.get(key).add(hits[0].id);
@@ -1195,13 +1202,15 @@ $("att-excel-file").addEventListener("change", async (e) => {
     if (warn.none.size) lines.push(`⚠ ${warn.none.size} tên KHÔNG thấy trên hệ thống (nhập học sinh trước): ${[...warn.none].slice(0, 12).join("; ")}`);
     if (warn.many.size) lines.push(`⚠ ${warn.many.size} tên trùng nhiều em, bỏ qua: ${[...warn.many].slice(0, 12).join("; ")}`);
     if (warn.otherClass) lines.push(`ℹ ${warn.otherClass} lượt khớp theo tên duy nhất dù tên lớp trong file khác lớp trên hệ thống`);
-    if (warn.ineligible) lines.push(`⚠ ${warn.ineligible} lượt bỏ qua vì em chưa vào/đã nghỉ sinh hoạt ở ngày đó`);
+    if (moveStart.size) lines.push(`ℹ ${moveStart.size} em có "ngày vào sinh hoạt" muộn hơn ngày điểm danh trong file. Nếu đồng ý, web sẽ lùi ngày vào của các em này về ngày điểm danh sớm nhất.`);
+    if (warn.ineligible) lines.push(`⚠ ${warn.ineligible} lượt bỏ qua vì em đã nghỉ/ngưng sinh hoạt ở ngày đó`);
     if (warn.holiday.size) lines.push(`⚠ Ngày nghỉ toàn bộ, bỏ qua: ${[...warn.holiday].join(", ")}`);
     if (warn.future.size) lines.push(`⚠ Ngày chưa diễn ra, bỏ qua: ${[...warn.future].join(", ")}`);
     list.replaceChildren(...lines.map((text) => el("li", text)));
     if (!toAdd) return popup("Không có điểm danh mới để ghi", "orange");
-    if (!confirm(`Ghi ${toAdd} lượt điểm danh (${already} lượt đã có, bỏ qua)?\nTạo thêm ${newMasses.length} buổi: ${newMasses.map((m) => showDate(m.mass_date) + " " + m.title).join(", ") || "không"}.\nChỉ THÊM, không xóa hay ghi đè. Xem chi tiết ngay dưới nút chọn file. Tiếp tục?`)) return;
+    if (!confirm(`Ghi ${toAdd} lượt điểm danh (${already} lượt đã có, bỏ qua)?\nTạo thêm ${newMasses.length} buổi: ${newMasses.map((m) => showDate(m.mass_date) + " " + m.title).join(", ") || "không"}.\n${moveStart.size ? `\nLùi ngày vào sinh hoạt của ${moveStart.size} em về ngày điểm danh sớm nhất trong file.` : ""}\nChỉ THÊM điểm danh, không xóa hay ghi đè. Xem chi tiết ngay dưới nút chọn file. Tiếp tục?`)) return;
 
+    for (const [sid, date] of moveStart) await run(db.from("students").update({ start_date: date }).eq("id", sid));
     if (newMasses.length) {
       const made = await run(db.from("masses").insert(newMasses).select());
       made.forEach((m) => target.set(m.mass_date + "|" + kindOf(m), m.id));
