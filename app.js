@@ -500,7 +500,7 @@ function renderAttendance() {
     if (here && row.note) info.append(el("small", "Điểm danh tay: " + row.note));
     const tag = el("b", here ? "Có mặt" : "Vắng", "tag " + (here ? "present" : "absent"));
     // Nút sửa tay: khi quên thẻ hoặc quét nhầm
-    const button = el("button", here ? "Bỏ" : "Điểm danh", "ghost");
+    const button = el("button", here ? "Bỏ điểm danh" : "Điểm danh", here ? "ghost danger" : "");
     button.addEventListener("click", async () => {
       if (!massId()) return popup("Hãy tạo buổi lễ trước", "orange");
       if (!here) return askReason(s);
@@ -625,7 +625,8 @@ function renderStudents() {
     info.append(el("small", `${s.code} · ${s.class_name}${s.area ? " · Khu " + s.area : ""}${s.active ? "" : " · đã ngưng"}`));
     const button = el("button", "Xem", "ghost");
     button.addEventListener("click", () => openDetail(s));
-    li.append(info, button);
+    // Các ô dưới đây chỉ hiện ở dạng bảng (màn hình rộng); điện thoại dùng dòng phụ trong info
+    li.append(info, el("span", s.code, "tcell"), el("span", s.class_name, "tcell"), el("span", s.area || "–", "tcell"), el("span", s.active ? "Đang sinh hoạt" : "Đã ngưng", "tcell" + (s.active ? "" : " off")), button);
     return li;
   }));
 }
@@ -1485,6 +1486,17 @@ async function loadStats() {
   const sessionText = `${days.length} buổi sinh hoạt đã diễn ra trong tháng` + (started.length > days.length ? ` (${started.length} lượt điểm danh)` : "");
   $("stats-summary").textContent = (days.length || upcoming ? `${sessionText}${upcoming ? ` (${upcoming} buổi sắp tới chưa tính)` : ""}, ${stats.length} em. Vắng nhiều xếp trên.` : "Không có buổi sinh hoạt trong tháng này.") +
     (holidayDays ? ` ${holidayDays} ngày rơi vào ngày nghỉ toàn bộ, không tính.` : "");
+  // Xu hướng theo ngày (dùng đúng dayResult của lõi tính chuyên cần, không tự tính lại quy tắc)
+  const trend = days.filter((d) => d.closed).slice().reverse().map((d) => {
+    let value = 0, total = 0;
+    stats.forEach(({ s }) => {
+      const r = dayResult(s, d, went);
+      if (r.state && r.state !== "open") { total++; if (r.state === "full" || (AttendanceCore.PARTIAL_COUNTS_AS_ATTENDED && r.state === "partial")) value++; }
+    });
+    return { label: shortDay(d.date), value, total };
+  });
+  $("stats-trend-box").hidden = trend.length < 2;
+  if (trend.length >= 2) drawBars($("stats-trend"), trend);
   statsPage = 0; // đổi tháng/lớp/loại buổi thì về trang đầu
   renderStatsPage();
   await loadStreak(run_);
@@ -1493,11 +1505,21 @@ async function loadStats() {
 // Danh sách thống kê: 25 em/trang cho gọn (tính toán vẫn trên toàn bộ danh sách `stats`)
 const STATS_PAGE = 25;
 let statsPage = 0;
+function statsView() {
+  const key = plain($("stats-search").value.trim());
+  const list = stats.filter(({ s }) => plain(`${s.code} ${fullName(s)} ${s.class_name}`).includes(key));
+  const mode = $("stats-sort").value;
+  if (mode === "rate") list.sort((a, b) => (a.rate ?? 101) - (b.rate ?? 101) || b.absent - a.absent);
+  else if (mode === "name") list.sort((a, b) => byName(a.s, b.s));
+  return list; // "absent": giữ thứ tự gốc (vắng nhiều trước)
+}
 function renderStatsPage() {
-  const pages = Math.max(1, Math.ceil(stats.length / STATS_PAGE));
+  const view = statsView();
+  const pages = Math.max(1, Math.ceil(view.length / STATS_PAGE));
   statsPage = Math.min(Math.max(0, statsPage), pages - 1);
-  const slice = stats.slice(statsPage * STATS_PAGE, (statsPage + 1) * STATS_PAGE);
-  $("stats-list").replaceChildren(...slice.map(({ s, went, absent, required, attended, partial, rate }) => {
+  const slice = view.slice(statsPage * STATS_PAGE, (statsPage + 1) * STATS_PAGE);
+  if (!slice.length) { const li = el("li", stats.length ? "Không có em nào khớp từ khóa." : "", "empty"); $("stats-list").replaceChildren(li); }
+  else $("stats-list").replaceChildren(...slice.map(({ s, went, absent, required, attended, partial, rate }) => {
     const li = el("li");
     const info = el("span", fullName(s));
     info.append(el("small", `${s.code} · ${s.class_name} · ` + (rate === null ? "Không có buổi sinh hoạt" : `Chuyên cần ${rate}% (${attended}/${required})`)));
@@ -1506,11 +1528,13 @@ function renderStatsPage() {
     li.append(el("b", `Vắng ${absent}`, "tag absent"));
     return li;
   }));
-  $("stats-pager").hidden = stats.length <= STATS_PAGE;
+  $("stats-pager").hidden = view.length <= STATS_PAGE;
   $("stats-page").textContent = `Trang ${statsPage + 1} / ${pages}`;
   $("stats-prev").disabled = statsPage === 0;
   $("stats-next").disabled = statsPage >= pages - 1;
 }
+$("stats-search").addEventListener("input", () => { statsPage = 0; renderStatsPage(); });
+$("stats-sort").addEventListener("change", () => { statsPage = 0; renderStatsPage(); });
 $("stats-prev").addEventListener("click", () => { statsPage--; renderStatsPage(); $("stats-list").scrollIntoView({ block: "start" }); });
 $("stats-next").addEventListener("click", () => { statsPage++; renderStatsPage(); $("stats-list").scrollIntoView({ block: "start" }); });
 
@@ -1799,7 +1823,7 @@ async function loadAudit(more = false) {
       box.append(el("summary", "Chi tiết kỹ thuật"), el("pre", pretty));
       info.append(box);
     }
-    li.append(info);
+    li.append(info, el("span", new Date(r.at).toLocaleString("vi-VN"), "tcell"), el("span", r.email || "(không rõ)", "tcell"));
     return li;
   }));
   $("audit-more").hidden = rows.length < 50;

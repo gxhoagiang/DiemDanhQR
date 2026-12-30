@@ -897,3 +897,49 @@ h2.gap { font-size: 15px; margin-top: 18px; }
 #grade-actions .filters > input, #grade-actions .filters label select { margin-top: 6px; }
 h2.sec-top { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
 #audit-list li { padding-top: 8px; padding-bottom: 8px; }
+
+/* ===== 19. V46: bảng (màn hình rộng), trang Quét thẻ, xu hướng ===== */
+.tcell, .tbl-head { display: none; }
+.stats-tools { grid-template-columns: 2fr 1fr; align-items: end; margin-bottom: 4px; }
+.trend-box { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fafbfd; }
+.trend-box h2 { margin: 0; font-size: 15px; }
+.trend-box .chart svg { width: 100%; height: auto; max-height: 220px; display: block; font-size: 11px; fill: var(--muted); }
+.trend-box .chart svg text[font-weight] { fill: var(--main); }
+@media (max-width: 560px) { .stats-tools { grid-template-columns: 1fr; } }
+
+/* Bảng học sinh + nhật ký: chỉ từ 900px trở lên; điện thoại giữ dạng danh sách */
+@media (min-width: 900px) {
+  .tcell { display: block; font-size: 14px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
+  .tcell.off { color: var(--red); font-weight: 600; }
+  .st-rows li small, .au-rows li > span:first-child > small { display: none; }
+  .tbl-head { display: grid; padding: 8px 0; border-bottom: 2px solid var(--line); font-size: 13px; font-weight: 700; color: var(--muted); gap: 12px; margin-top: 10px; }
+  .st-head, .st-rows li { grid-template-columns: minmax(0, 2.4fr) 90px minmax(0, 1.3fr) 60px 120px 70px; }
+  .st-rows li { display: grid; gap: 12px; align-items: center; }
+  .st-rows li button { min-height: 34px; padding: 4px 10px; font-size: 14px; margin: 0; }
+  .au-head, .au-rows li { grid-template-columns: minmax(0, 3fr) 170px minmax(0, 1.6fr); }
+  .au-rows li { display: grid; gap: 12px; align-items: start; }
+  .tbl-rows li:nth-child(even) { background: #fafbfd; }
+}
+
+/* Trang Quét thẻ: camera là trọng tâm */
+#tab-scan { display: flex; flex-direction: column; }
+#tab-scan > * { order: 20; }
+#tab-scan > #scan-context { order: 1; }
+#tab-scan > #cam-state { order: 2; }
+#tab-scan > #reader { order: 3; min-height: 240px; border: 2px dashed #c9d3e6; border-radius: 14px; background: var(--main-soft); }
+#tab-scan > #reader:not(:empty) { border-style: solid; border-color: var(--main); }
+#tab-scan > #camera-btn { order: 4; min-height: 52px; font-size: 17px; }
+#tab-scan > .big { order: 5; display: flex; justify-content: center; align-items: baseline; gap: 6px; }
+#tab-scan > .big strong { font-size: 38px; }
+#tab-scan > .inline-check { order: 6; }
+#tab-scan > #manual-form { order: 7; }
+#tab-scan > h2.gap { order: 8; font-size: 15px; }
+#tab-scan > #recent-scans { order: 9; }
+#tab-scan > #camera-help { order: 10; }
+
+/* Có mặt / Vắng: nhóm lọc dạng thanh chọn, nút điểm danh và bỏ phân biệt rõ */
+#tab-list .filters { padding: 4px; background: var(--main-soft); border-radius: 12px; gap: 4px; display: flex; }
+#tab-list .filters button[data-filter] { flex: 1; background: transparent; margin: 0; }
+#tab-list .filters button[data-filter].active { background: var(--main); }
+#attendance-list li button { width: auto; min-width: 104px; margin: 0; min-height: 38px; padding: 6px 12px; font-size: 14px; }
+@media (max-width: 560px) { #attendance-list li button { min-width: 0; padding: 6px 10px; } #attendance-list li .tag { font-size: 12px; } }

@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=45">
+  <link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
   <div id="popup" role="status" aria-live="polite"></div>
@@ -96,7 +96,7 @@
           <label class="need-edit">Tên người quét <input id="scanner-name" placeholder="Ví dụ: Nguyễn Văn A" maxlength="40" autocomplete="off"></label>
         </div>
         <details id="mass-manage" class="need-edit">
-          <summary>Quản lý buổi sinh hoạt (tạo, sửa, kết thúc, xóa, nhập lịch)</summary>
+          <summary>Quản lý buổi sinh hoạt</summary>
           <p id="mass-target" class="mass-target"></p>
         <div class="mass-actions need-edit">
           <button id="mass-close" class="ghost">Kết thúc buổi</button>
@@ -182,7 +182,7 @@
         <div id="reader"></div>
         <button id="camera-btn">Bật camera</button>
         <p class="big">Đã có mặt: <strong id="scan-count">0</strong> / <span id="scan-total">0</span></p>
-        <label class="inline-check"><input id="sound-on" type="checkbox" checked> Bật âm thanh báo (tiếng cao: thành công, tiếng trầm: có vấn đề)</label>
+        <label class="inline-check"><input id="sound-on" type="checkbox" checked> Bật âm thanh báo</label>
         <form id="manual-form" class="manual need-edit">
           <label for="manual-code">Nhập mã thủ công (khi thẻ hỏng hoặc camera không quét được)</label>
           <div class="manual-row"><input id="manual-code" placeholder="Ví dụ: HS0001" autocomplete="off" autocapitalize="characters" maxlength="20"><button type="submit">Điểm danh</button></div>
@@ -288,7 +288,8 @@
               <button id="export-students" class="ghost">Xuất Excel danh sách</button>
             </div>
           </div>
-          <ul id="student-list" class="rows"></ul>
+          <div class="tbl-head st-head" aria-hidden="true"><span>Họ tên</span><span>Mã</span><span>Lớp</span><span>Khu</span><span>Trạng thái</span><span></span></div>
+          <ul id="student-list" class="rows tbl-rows st-rows"></ul>
           <div id="st-pager" class="pager" hidden>
             <button id="st-prev" type="button" class="ghost">Trang trước</button>
             <span id="st-page" class="muted"></span>
@@ -386,7 +387,8 @@
         <label>Chọn file sao lưu <input id="restore-file" type="file" accept=".xlsx"></label>
         <h2 class="gap sec-top">Nhật ký thao tác</h2>
         <p class="muted">Database tự ghi, không sửa hay xóa được từ web. Mới nhất ở trên.</p>
-        <ul id="audit-list" class="rows"></ul>
+        <div class="tbl-head au-head" aria-hidden="true"><span>Hành động</span><span>Thời gian</span><span>Người thực hiện</span></div>
+        <ul id="audit-list" class="rows tbl-rows au-rows"></ul>
         <button id="audit-more" class="ghost" hidden>Xem thêm</button>
       </section>
 
@@ -409,6 +411,11 @@
           <ul id="streak-list" class="rows"></ul>
         </div>
         <p id="stats-summary" class="muted"></p>
+        <div id="stats-trend-box" class="trend-box" hidden>
+          <h2>Xu hướng theo buổi</h2>
+          <p class="muted">Cột đậm: số em có mặt. Nền nhạt: số em phải dự (chỉ tính buổi đã kết thúc).</p>
+          <div id="stats-trend" class="chart"></div>
+        </div>
         <details class="note">
           <summary>Cách tính chuyên cần</summary>
           <p class="muted">Một ngày sinh hoạt là một buổi, dù có nhiều lượt điểm danh (Thánh lễ, Giáo lý...). Chỉ tính vắng khi em vắng tất cả các lượt của ngày đã kết thúc. Có mặt một phần (có lượt này, vắng lượt kia) vẫn tính là đã dự buổi và không bị tính vắng.</p>
@@ -436,6 +443,10 @@
             <button id="backup" class="ghost need-edit">Sao lưu điểm danh (CSV)</button>
           </div>
         </details>
+        <div class="filters stats-tools">
+          <input id="stats-search" type="search" placeholder="Tìm em trong danh sách" aria-label="Tìm em trong danh sách thống kê">
+          <select id="stats-sort" aria-label="Sắp xếp thống kê"><option value="absent">Vắng nhiều trước</option><option value="rate">Chuyên cần thấp trước</option><option value="name">Tên A-Z</option></select>
+        </div>
         <ul id="stats-list" class="rows"></ul>
         <div id="stats-pager" class="pager" hidden>
           <button id="stats-prev" type="button" class="ghost">Trang trước</button>
@@ -555,7 +566,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
   <script src="config.js?v=1"></script>
   <script src="supabase/functions/hoa-giang-ai/attendance-core.js?v=40"></script>
-  <script src="app.js?v=45"></script>
+  <script src="app.js?v=46"></script>
   <script src="ai.js?v=37"></script>
 </body>
 </html>
