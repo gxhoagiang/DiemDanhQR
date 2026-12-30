@@ -822,7 +822,7 @@ async function openDetail(s) {
     "Lớp: " + (s.class_name || "(chưa có)"),
     "Khu: " + (s.area || "(chưa có)"),
     "Thẻ QR: " + (s.qr_enabled === false ? "ĐÃ VÔ HIỆU HÓA" : "đang dùng được"),
-  ].join(" · ");
+  ].join("\n");
   $("detail-qr").textContent = s.qr_enabled === false ? "Bật lại thẻ QR" : "Vô hiệu hóa thẻ QR";
   $("detail-toggle").textContent = s.active ? "Ngưng sinh hoạt" : "Cho sinh hoạt lại";
   $("detail-history").replaceChildren();
@@ -835,10 +835,10 @@ async function openDetail(s) {
   const went = new Set(rows.map((r) => r.mass_id + ":" + s.id));
   const days = groupDays(past); // một ngày = một buổi; các lượt điểm danh trong ngày vẫn hiện riêng bên dưới
   const t = summarizeDays(s, days, went);
-  $("detail-info").textContent += ` · Có mặt ${t.attended}/${t.required} buổi`
+  $("detail-info").textContent += `\nCó mặt ${t.attended}/${t.required} buổi`
     + (t.partial ? ` (trong đó ${t.partial} buổi có mặt một phần)` : "")
-    + (t.absent ? ` · Vắng cả buổi: ${t.absent}` : "")
-    + (t.open ? ` · ${t.open} buổi chưa kết thúc, chưa tính` : "");
+    + (t.absent ? `\nVắng cả buổi: ${t.absent}` : "")
+    + (t.open ? `\n${t.open} buổi chưa kết thúc, chưa tính` : "");
   $("detail-history").replaceChildren(...days.slice(0, 20).map((day) => {
     const r = dayResult(s, day, went);
     const multi = day.masses.length > 1;
