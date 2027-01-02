@@ -1,5 +1,5 @@
 # Kiến trúc hệ thống (khảo sát từ mã nguồn v12, chưa deploy)
-Trạng thái: do đọc code và chạy thử cục bộ. Chưa kiểm chứng trên Supabase thật.
+Trạng thái: do đọc code và chạy thử cục bộ. Đã đối chiếu cấu trúc database, RLS, quyền và hàm RPC trên Supabase thật ở chế độ chỉ đọc (01/01/2027); luồng giao diện chưa thử trên Supabase thật.
 
 ## Thành phần
 - Giao diện tĩnh trên GitHub Pages (repo công khai): `index.html` (374 dòng), `style.css` (243), `app.js` (2449, một file, không build). Thư viện tải từ CDN: supabase-js, html5-qrcode, qrcodejs, SheetJS, ExcelJS.

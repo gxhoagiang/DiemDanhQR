@@ -8,3 +8,12 @@
 - Chờ: người dùng xác nhận kế hoạch và triển khai v12 thật.
 - Prompt "Data Safety & Security 3.0", BƯỚC 1 (Audit): hoàn thành SECURITY-AUDIT, DATA-INTEGRITY-AUDIT, BACKUP-RECOVERY-AUDIT; xác minh lỗi loadHolidays còn tồn tại. Chưa sửa code/database. Chờ xác nhận phạm vi.
 - v13 (chưa deploy): sửa T15 (trạng thái ngày nghỉ), T16/B1-B5 (sao lưu 3.0, phục hồi kiểm tra + tự sao lưu). Không SQL mới. Test: e2v.py + hồi quy e2e9/e2r/e2d/e2h.
+- v14 (nang_cap_7): database chặn điểm danh ngày nghỉ, ngưng sinh hoạt, ngày tương lai; cột `qr_enabled` (vô hiệu hóa thẻ QR). Đã có trên Supabase thật (kiểm 01/01/2027).
+- v15 / P3-01 (nang_cap_8): thu hẹp quyền thừa. Supabase thật xác nhận 14/12/2026 (quyền thừa = 0, RLS 12/12 bảng). Chờ duyệt chính thức; chưa bắt đầu P3-02.
+- nang_cap_10: chỉ Admin xóa điểm (`grade_scores`). Supabase thật xác nhận 14/12/2026.
+- nang_cap_9, nang_cap_11: đề xuất, chưa xác minh đã chạy hay chưa.
+- nang_cap_12: đề xuất, xác nhận CHƯA chạy (01/01/2027: chưa có bảng `schema_migrations`, chưa có hàm `schema_level`). Phần (B) không được chạy trước khi nhập xong điểm danh lùi ngày.
+- v16–v42: giao diện, Hòa Giang AI (Gemini, bộ tính toán riêng, định tuyến câu hỏi đạo), lõi chuyên cần dùng chung `attendance-core.js`, nhập điểm danh từ Excel, sao lưu có kiểm số dòng. Ngày từng bản: không có ghi chép trong repo (CHƯA XÁC MINH).
+- V43–V47 (29–30/12/2026): thiết kế lại giao diện quản trị gọn hơn (thẻ gập, phân trang thống kê 25 em/trang, bảng học sinh và nhật ký, biểu đồ xu hướng, sửa nút nguy hiểm). Không đổi logic, không đổi database.
+- V48 (02/01/2027): thêm `tests/` (24 test cho thuật toán chuyên cần và logic điểm), xóa 24 dòng CSS thừa. Không đổi logic, không đổi database. Khảo sát Supabase thật chỉ đọc: 201 học sinh, 8 buổi, 1.040 lượt điểm danh, 0 ngày nghỉ, 8 bảng điểm chưa có dòng điểm.
+- nang_cap_13 (đề xuất, chưa chạy): thêm 2 index cho `attendance.student_id` và `grade_records.student_id` theo gợi ý của Supabase Advisor. Có file hoàn tác. Chờ người quản lý duyệt.

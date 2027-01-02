@@ -1,5 +1,5 @@
 # Danh sách module (trạng thái = cái đã kiểm chứng được, nói rõ phạm vi)
-Chú thích: PASS-local = có bài thử trên PostgreSQL 16 cục bộ và/hoặc trình duyệt với Supabase giả lập. Chưa module nào được thử trên Supabase thật.
+Chú thích: PASS-local = có bài thử trên PostgreSQL 16 cục bộ và/hoặc trình duyệt với Supabase giả lập. Thử trên Supabase thật (chỉ đọc, 01/01/2027): cấu trúc bảng, RLS, quyền, các hàm RPC, số lượng dữ liệu. Chưa thử luồng giao diện nào trên Supabase thật. Bộ test tự động nằm ở `tests/` (chạy `node --test tests/attendance-core.test.js tests/grade-logic.test.js`).
 
 | # | Module | Chức năng chính | Kiểm chứng |
 |---|---|---|---|
@@ -17,3 +17,7 @@ Chú thích: PASS-local = có bài thử trên PostgreSQL 16 cục bộ và/ho�
 | 12 | Cảnh báo vắng | Chuỗi vắng liên tiếp, loại ngày nghỉ (v12) | PASS-local (logic dùng chung `isEligible`) |
 | 13 | Sao lưu/phục hồi | Theo nhóm, sheet ThongTin kiểm số dòng, phục hồi chỉ thêm | PASS-local |
 | 14 | Giao diện | Điện thoại 320/390 px, 7 nút điều hướng | Chỉ trình duyệt giả lập, chưa điện thoại thật |
+| 15 | Hòa Giang AI | Khung chat, Edge Function `hoa-giang-ai` (Gemini), số liệu chuyên cần dùng chung lõi, bộ tính toán riêng | Thử với giả lập. Chưa thử Gemini thật ở V38. Mức dữ liệu gửi AI mặc định 2 (không tên) |
+| 16 | Tổng quan | Thẻ số liệu, biểu đồ, lịch, lớp cần chú ý | PASS-local (giả lập), ảnh chụp 1280/768/390 px |
+| 17 | Lõi chuyên cần | `attendance-core.js`: một ngày = một buổi, đủ/một phần/vắng, chuỗi vắng | 17 test tự động (tests/attendance-core.test.js) |
+| 18 | Tính điểm | Kiểm tra điểm nhập, trung bình cộng các ô đã nhập, làm tròn | 7 test tự động (tests/grade-logic.test.js). Bảng điểm thật chưa có dòng điểm nào |
