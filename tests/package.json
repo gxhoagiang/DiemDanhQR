@@ -1,0 +1,12 @@
+{
+  "name": "diemdanhqr-tests",
+  "private": true,
+  "description": "Thư viện dùng để chạy test giả lập cục bộ (không phải để chạy trang web). Xem tests/README.md",
+  "devDependencies": {
+    "@supabase/supabase-js": "2.119.2",
+    "exceljs": "4.4.0",
+    "html5-qrcode": "2.3.8",
+    "qrcodejs": "1.0.0",
+    "xlsx": "0.18.5"
+  }
+}
